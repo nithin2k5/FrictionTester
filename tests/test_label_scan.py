@@ -151,11 +151,13 @@ def _console(monkeypatch, scanned=None):
     monkeypatch.setattr(db, "release_trace", lambda t: taken.pop(t, None))
     monkeypatch.setattr(tc.threading, "Thread", _SyncThread)
     monkeypatch.setattr(tc.messagebox, "showerror", lambda title, text, parent=None: errors.append(title))
+    monkeypatch.setattr(tc.messagebox, "showwarning", lambda title, text, parent=None: errors.append((title, text)))
 
     class Page:
         for name in ("on_scan", "_dispatch_scan", "_parse_label", "_claim_scan", "_log_scan",
                      "_finish_scans", "_release_scans", "_skip_scan", "_pc_part_done",
-                     "_outline_scan_box", "_scan_box_expected", "_shift_scan_blocker", "_scans_dropped", "_wrong_part"):
+                     "_outline_scan_box", "_scan_box_expected", "_shift_scan_blocker", "_scans_dropped", "_wrong_part",
+                     "_not_ready_popup", "_not_ready_reason", "_console_not_ready"):
             locals()[name] = getattr(tc.TestConsolePage, name)
 
         def __init__(self):
@@ -167,6 +169,7 @@ def _console(monkeypatch, scanned=None):
             self._claims, self._scanned, self._scan_busy, self._alive = {}, {}, False, True
             self._flow, self.pc, self.shared = "scan_both", True, False
             self.ctl, self.status, self.printed = _Ctl(), [], []
+            self.counters = {"target": 0}
 
         def after(self, _ms, fn):
             fn()
@@ -230,6 +233,20 @@ def test_console_both_labels_are_scanned_unique_and_matching(monkeypatch):
                         "stages": [{"stage": "select", "verdict": "OK"}, {"stage": "shift", "verdict": "NG"}]})
     assert taken[S1] == "OK" and taken[H1] == "NG"
     assert page.printed == []                                       # SHIFT NG: no label at all
+
+
+def test_console_label_scanned_while_not_ready_says_why(monkeypatch):
+    page, taken, errors = _console(monkeypatch)
+    page._flow = "idle"
+    page.scan("select", lbl("261023I1G1A0000008"))
+    title, text = errors[-1]
+    assert title == "Not ready" and "set the production target" in text
+    assert not page.ctl.sent and page.scan_entries["select"].get() == ""
+    page.counters["target"], page._arm_block = 10, "Parameters not confirmed for M1"
+    page.scan("select", lbl("261023I1G1A0000008"))
+    assert "Parameters not confirmed" in errors[-1][1] and not page.ctl.sent
+    page.scan("select", lbl("261023I1G1A0000008", part="58810K1000"))   # a wrong part says so first
+    assert errors[-1] == "Wrong part"
 
 
 def test_console_shift_label_waits_for_the_unsaved_part(monkeypatch):

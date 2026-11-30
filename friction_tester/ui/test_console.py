@@ -1002,6 +1002,8 @@ class TestConsolePage(tk.Frame):
             self.ctl.submit("arm", info)
         if self._flow == "idle":
             self._show_idle_reason()
+            if self.scan_entries["select"].cget("state") == "disabled" and not self._skip_scan():
+                self._outline_scan_box()          # idle again: the SELECT box takes a scan
 
     def _show_idle_reason(self):
         """Idle: the flow strip says what the console waits for before the SELECT label."""
@@ -2137,14 +2139,17 @@ class TestConsolePage(tk.Frame):
         expect = self._scan_box_expected()
         if self._skip_scan():
             expect = None
+        # Not ready yet (idle, PC interface): the SELECT box still takes a scan, so the label is
+        # seen and on_scan says why the test cannot start (a disabled box looks like a dead scanner).
+        typing = expect or ("select" if self.pc and self._flow == "idle" and not self._skip_scan() else None)
         for key, e in self.scan_entries.items():
             # Only the box the flow waits for takes a scan: SHIFT stays disabled until the SELECT
             # label is verified, SELECT once its label is in.
             e.config(highlightbackground=theme.TITLE_FG if key == expect else T.L_BORDER_2,
                      highlightthickness=2 if key == expect else 1,
-                     state="normal" if key == expect else "disabled")
-        if expect:
-            self.scan_entries[expect].focus_set()
+                     state="normal" if key == typing else "disabled")
+        if typing:
+            self.scan_entries[typing].focus_set()
 
     def _first_scan_state(self):
         return "scan_both"
@@ -2335,6 +2340,9 @@ class TestConsolePage(tk.Frame):
                     return
                 except ScanError:
                     pass
+            if self.pc and self._flow == "idle" and not self._skip_scan():
+                self._not_ready_popup(key, label)
+                return
             self._dispatch_scan(key, label, "")      # not expected here: the flow says why
             return
         if self._scan_busy:
@@ -2371,6 +2379,15 @@ class TestConsolePage(tk.Frame):
         else:
             self._log_scan(key, label, parsed["trace"], "accepted (uniqueness not checked)")
             self._dispatch_scan(key, label, parsed["trace"])
+
+    def _not_ready_popup(self, key, label):
+        """A label scanned while the console is not ready for a part: say why, clear the box."""
+        why = self._not_ready_reason() or "the machine is not ready yet (see the status line)"
+        self._log_scan(key, label, "-", f"not ready: {why}")
+        messagebox.showwarning("Not ready", f"The label was read, but the test cannot start yet:\n\n{why}"
+                               "\n\nFix this, then scan the SELECT label again.", parent=self)
+        self.scan_entries[key].delete(0, "end")
+        self._set_status(f"Label not taken - not ready: {why}", theme.FAIL, hold=10)
 
     def _wrong_part(self, key, label, exc):
         """The label is not the loaded model's part: pop-up, clear the box, no test."""
