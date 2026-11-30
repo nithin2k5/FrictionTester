@@ -1832,7 +1832,7 @@ class TestConsolePage(tk.Frame):
 
     def model_change(self):
         """Load the selected model: its SELECT CABLE and SHIFT CABLE conditions."""
-        if self._flow != "idle":
+        if not self._model_change_allowed():
             self._set_status("Model Change: press STOP first — a test is in progress", theme.BUSY)
             return
         model = self.model_entry.get().strip()
@@ -1841,12 +1841,16 @@ class TestConsolePage(tk.Frame):
             return
         self.fetch_model(model)
 
+    def _model_change_allowed(self):
+        """Idle, or waiting for the labels (any scanned label is dropped by the change)."""
+        return self._flow in ("idle", "scan_both")
+
     def fetch_model(self, model):
         """Fetch a model's part and specifications from TBL_MODEL_MASTER, then load them."""
         model = (model or "").strip()
         if not model:
             return
-        if self._flow != "idle":
+        if not self._model_change_allowed():
             self._set_status("Model Change: press STOP first — a test is in progress", theme.BUSY)
             return
         result = {}
@@ -1896,6 +1900,9 @@ class TestConsolePage(tk.Frame):
             self.ctl.submit("params", row["MM_MODEL"], values)
         if getattr(self, "manual", None) is not None:
             self.manual.refresh_params()
+        if self.pc and self.ctl is not None and self._flow == "scan_both":
+            self.ctl.submit("arm", None)          # drop labels scanned for the old model; re-armed
+            self._arm_sent = None                 # with the new one once its parameters are confirmed
         model_type = (row.get("MM_TYPE") or "").strip().upper()
         self.settings["test"]["model_type"] = model_type
         self.settings["test"]["part_number"] = (row.get("MM_PART_NUMBER") or "").strip()
@@ -1907,6 +1914,7 @@ class TestConsolePage(tk.Frame):
         save_settings(self.settings)
         self._set_status(f"Model changed to {row['MM_MODEL']}" + (f" ({model_type})" if model_type else ""),
                          theme.PASS)
+        self.scan_entries["select"].focus_set()   # ready for the SELECT label
 
     def _show_current_model(self):
         t = self.settings["test"]
