@@ -479,6 +479,12 @@ class PcController:
         # Home both axes once, on the first good status read after the Test Console opens
         self.home_on_open = bool(cfg.get("home_on_open", False))
         self.pending_run = None         # RUN waiting for both axes to reach origin
+        # Auto-arm (the Test Console sends ("arm", info) while a model and target are set): when
+        # idle - open homing done, no fault, no operation - the flow waits for the SELECT label,
+        # then the SHIFT label, and the part starts by itself. scans: box -> (label, trace).
+        self.arm_info = None
+        self.scans = {}
+        self._arm_blocked = None        # why the flow is not armed (reported once per reason)
         # Axes still homing from the automatic home on open, and the end message of each that
         # finished: the UI blocks the console between the "open_home" start and end events.
         self.open_homing, self._open_home_done = set(), []
@@ -503,7 +509,8 @@ class PcController:
         self._stop.set()
 
     def busy(self):
-        return bool(self.routines) or bool(self.manual) or bool(self.jogs) or self.flow != "idle"
+        return (bool(self.routines) or bool(self.manual) or bool(self.jogs)
+                or self.flow not in ("idle", "scan_both") or self.pending_run is not None)
 
     @property
     def tests(self):                  # kept for callers of the first version
@@ -566,6 +573,7 @@ class PcController:
                     self._open_home_finished(axis, op.result == "done", op.message)
         if self.pending_run is not None and not self.manual:
             self._start_pending_run(now)
+        self._check_arm()
         for r in list(self.routines.values()):
             self._advance(r, snap, now)
         self._advance_flow(now)
@@ -841,7 +849,9 @@ class PcController:
         elif kind == "run":
             self._cmd_run(cmd[1], now)
         elif kind == "scan":
-            self._cmd_scan(cmd[1], cmd[2], now, cmd[3] if len(cmd) > 3 else "")
+            self._cmd_scan(cmd[1], cmd[2], now, cmd[3] if len(cmd) > 3 else "", cmd[4] if len(cmd) > 4 else None)
+        elif kind == "arm":
+            self._cmd_arm(cmd[1])
         elif kind == "stop":
             self._cmd_stop(now)
         elif kind in ("home", "alarm_reset"):
@@ -948,9 +958,10 @@ class PcController:
         if self.fault or away:
             why = self.fault or f"{' and '.join(away)} not at origin"
             self._msg(f"Test not started: {why}", "fail")
+            self._drop_scans()
             return
         self.log.log("PART", "both axes at origin - starting the waiting RUN")
-        self._cmd_run(info, now)
+        self._start_part(info, now)
 
     def _completion(self):
         """The stroke completion source in use now."""
@@ -997,6 +1008,7 @@ class PcController:
         if self.pending_run is not None:
             self.pending_run = None
             self._msg("Waiting RUN cancelled", "busy")
+        self._drop_scans()
         for axis in list(self.jogs):
             self._jog_release(axis, "STOP")
         cancelled = []
@@ -1069,6 +1081,50 @@ class PcController:
             return f"Parameters not confirmed for {info['model']}: {p['message']}"
         return None
 
+    def _cmd_arm(self, info):
+        """The Test Console's auto-arm: info (model, type, part number) while the console is
+        ready for a part, None when not (no model / target, skip_scan)."""
+        self.arm_info = info or None
+        if self.arm_info is None and self.flow == "scan_both" and self.part is None:
+            self._drop_scans()
+            self._set_flow("idle")
+
+    def _arm_blocker(self):
+        """Why the armed flow cannot wait for labels now, or None."""
+        if self.fault:
+            return f"Fault latched: {self.fault} - inspect the machine, then press STOP to acknowledge"
+        if not self.connected:
+            return "PLC not connected"
+        if self.open_homing or self.manual or self.pending_run is not None:
+            return "Waiting for the axes / operation to finish - the label scan starts after it"
+        return self.run_blocker(self.arm_info)
+
+    def _check_arm(self):
+        """Idle and armed: wait for the SELECT label once nothing blocks a part (the open
+        homing has ended, no fault, no operation, parameters confirmed). Returns the reason
+        when it cannot."""
+        if self.arm_info is None or self.skip_scan or self.flow != "idle" or self.part is not None:
+            return None
+        why = self._arm_blocker()
+        if why:
+            if why != self._arm_blocked:
+                self._arm_blocked = why
+                self.log.log("ARM", f"waiting: {why}")
+            return why
+        self._arm_blocked = None
+        self.scans = {}
+        self._set_flow("scan_both")
+        self._msg(f"{self.arm_info.get('model', '')} ({self.arm_info.get('type', '')}): "
+                  "scan the SELECT label", "pass")
+        return None
+
+    def _drop_scans(self):
+        """Forget the labels scanned for a part that did not start (the UI frees their codes)."""
+        if self.scans:
+            self.log.log("SCAN", "dropped", boxes=",".join(self.scans))
+            self.scans = {}
+            self._emit("scans_dropped")
+
     def _cmd_run(self, info, now):
         if self.part is not None and "pending" in self.part:
             self._msg("RUN refused: the last part is being logged - press RUN again in a moment", "busy")
@@ -1080,6 +1136,25 @@ class PcController:
             return
         if self.part is not None or any(op.kind != "home" for op in self.manual.values()):
             self._msg("RUN refused: a part or operation is already active - press STOP to cancel it", "busy")
+            return
+        if not self.skip_scan:            # RUN arms the flow; the SHIFT label starts the part
+            if self.flow == "scan_both":
+                want = "SHIFT" if "select" in self.scans else "SELECT"
+                self._msg(f"Waiting for the labels - scan the {want} label", "busy")
+                return
+            self.arm_info = info
+            why = self._check_arm()
+            if why:
+                self._msg(why, "fail")
+            return
+        self._start_part(info, now)
+
+    def _start_part(self, info, now):
+        """Start a part (both cables together) with the labels in self.scans: home first if
+        an axis is away from origin (the part starts by itself when both are home)."""
+        if self.part is not None or any(op.kind != "home" for op in self.manual.values()):
+            self._msg("Test not started: a part or operation is active - press STOP to cancel it", "fail")
+            self._drop_scans()
             return
         # Both axes must be at origin first: home the ones that are not, and start when both are.
         away = [a for a in pp.AXES if self.snap is None or self.snap.st(a, "origin_complete") is not True]
@@ -1097,39 +1172,47 @@ class PcController:
         why = self.run_blocker(info)
         if why:
             self._msg(why, "fail")
+            self._drop_scans()
             return
         self._seq += 1
         frozen = dict(info, params=list(self.params["values"]), measurement=dict(self.cfg.get("measurement") or {}))
+        scans, self.scans = self.scans, {}
         self.part = {"id": f"P{self._seq:05d}-{datetime.datetime.now():%Y%m%d%H%M%S}", "info": frozen,
-                     "labels": {}, "traces": {}, "results": {}, "failed": {}, "evidence": {}, "acq": {},
+                     "labels": {b: v[0] for b, v in scans.items()},
+                     "traces": {b: v[1] for b, v in scans.items()}, "results": {}, "failed": {}, "evidence": {}, "acq": {},
                      "t0": now, "started": datetime.datetime.now().isoformat(timespec="seconds")}
         self.stop_state = ""
         self.log.log("PART", "armed", part=self.part["id"], model=info["model"], type=info["type"])
-        if self.skip_scan:
-            self._start_stage(["select", "shift"], "run_both", now)
-        else:
-            self._set_flow("scan_both")
-            self._msg(f"{info['model']} ({info['type']}): scan the SELECT and SHIFT labels", "pass")
+        self._start_stage(["select", "shift"], "run_both", now)
 
-    def _cmd_scan(self, box, label, now, trace=""):
+    def _cmd_scan(self, box, label, now, trace="", info=None):
         """A checked label (the UI parsed it and made sure its traceability code is new).
-        MT and AT: the SELECT and SHIFT labels are both scanned (either order), then both
-        cables are tested at the same time."""
+        MT and AT: the SELECT label, then the SHIFT label; the SHIFT label starts both cables
+        together (info: the console's model and test conditions at that moment)."""
         s = self.flow
         if s == "scan_both" and box in ("select", "shift"):
-            other = "shift" if box == "select" else "select"
-            if box in self.part["labels"]:
-                self._msg(f"{box.upper()} label already scanned - scan the {other.upper()} label", "busy")
+            if len(self.scans) == 2:
+                self._msg("Both labels scanned - the test starts when both axes are at origin", "busy")
                 return
-            if trace and self.part["traces"].get(other) == trace:
-                self._msg(f"Scan refused: that is the {other.upper()} cable's label", "fail")
+            want = "shift" if "select" in self.scans else "select"
+            if box != want:
+                self._msg("Scan the SELECT label first" if want == "select"
+                          else "SELECT label already scanned - scan the SHIFT label", "busy")
                 return
-            self.part["labels"][box], self.part["traces"][box] = label, trace
-            self.log.log("SCAN", box.upper(), part=self.part["id"], trace=trace or "-")
-            if other in self.part["labels"]:
-                self._start_stage(["select", "shift"], "run_both", now)
-            else:
-                self._msg(f"{box.upper()} label accepted - scan the {other.upper()} label", "pass")
+            if box == "shift" and trace and self.scans["select"][1] == trace:
+                self._msg("Scan refused: that is the SELECT cable's label", "fail")
+                return
+            self.scans[box] = (label, trace)
+            self.log.log("SCAN", box.upper(), trace=trace or "-")
+            if box == "select":
+                self._msg("SELECT label accepted - scan the SHIFT label", "pass")
+                return
+            info = info or self.arm_info
+            if not info or "conditions" not in info:
+                self._msg("Test not started: no model / test conditions from the console", "fail")
+                self._drop_scans()
+                return
+            self._start_part(info, now)
         elif s == "idle":
             self._msg("Scan refused: press RUN first", "busy")
         elif s == "run_both":

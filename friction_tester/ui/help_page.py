@@ -156,10 +156,11 @@ CHAPTERS = [
         "Test Console: pick the model in the list and press MODEL CHANGE (or double-click it). "
         "The cable panels fill with its conditions and the PLC parameters are sent.",
         "Set the production target if it is empty.",
-        "Press RUN. If an axis is not at origin it is homed first - the message says "
-        "\"Waiting for … to reach origin\" and the test starts by itself when both are home.",
-        "Scan the SELECT cable's label and the SHIFT cable's label, in either order (see Scanning "
-        "Labels). The box still to scan is outlined. Nothing moves after the first label.",
+        "No RUN is needed: when the axes are home and the parameters confirmed, the SELECT box is "
+        "outlined - the console waits for the SELECT label.",
+        "Scan the SELECT cable's label, then the SHIFT cable's label (see Scanning Labels). The "
+        "box to scan is outlined. Nothing moves after the SELECT label. If an axis is not at "
+        "origin it is homed after the SHIFT label and the test starts by itself.",
         "When both labels are accepted, the SELECT and SHIFT cables are tested at the same time "
         "(MT and AT).",
         "If both are OK the labels print (AT: SELECT and SHIFT, MT: one); if either fails, none.",

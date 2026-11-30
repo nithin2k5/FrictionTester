@@ -144,7 +144,7 @@ def _console(monkeypatch, scanned=None):
     class Page:
         for name in ("on_scan", "_dispatch_scan", "_parse_label", "_claim_scan", "_log_scan",
                      "_finish_scans", "_release_scans", "_skip_scan", "_pc_part_done",
-                     "_outline_scan_box", "_scan_box_expected"):
+                     "_outline_scan_box", "_scan_box_expected", "_shift_scan_blocker", "_scans_dropped"):
             locals()[name] = getattr(tc.TestConsolePage, name)
 
         def __init__(self):
@@ -159,6 +159,12 @@ def _console(monkeypatch, scanned=None):
 
         def after(self, _ms, fn):
             fn()
+
+        def _set_flow(self, state):
+            self._flow = state
+
+        def _pc_info(self):
+            return {"model": "M", "type": "AT", "conditions": {}}
 
         def _set_status(self, text, *_a, **_k):
             self.status.append(text)
@@ -175,27 +181,35 @@ def _console(monkeypatch, scanned=None):
             self.on_scan(key)
 
     page = Page()
-    page.store = type("Store", (), {"submit": lambda self, rec: None})()
+    page.store = type("Store", (), {"submit": lambda self, rec: None, "pending": lambda self: [],
+                                    "retry": lambda self: None})()
     return page, taken, errors
 
 
+INFO = {"model": "M", "type": "AT", "conditions": {}}
+
+
 def test_console_both_labels_are_scanned_unique_and_matching(monkeypatch):
-    """AT and MT: SELECT and SHIFT labels (each its own code), then the part runs."""
+    """AT and MT: the SELECT label, then the SHIFT label (each its own code); the SHIFT label
+    goes to the controller with the test conditions and starts the part."""
     S1, H1, OLD = "261023I1G1A0000002", "261023I1G1A0000003", "261023I1G1A0000001"
     page, taken, errors = _console(monkeypatch, scanned={OLD: "OK"})
+    assert page._scan_box_expected() == "select"
+    page.scan("shift", lbl(H1))                                      # SELECT comes first
+    assert page.ctl.sent == [("scan", "shift", lbl(H1), "")] and H1 not in taken
     page.scan("select", lbl(S1, part="58810K1000", alc="X1"))        # another model's label
-    assert errors == ["Wrong label"] and not page.ctl.sent and page.scan_entries["select"].get() == ""
+    assert errors == ["Wrong label"] and len(page.ctl.sent) == 1 and page.scan_entries["select"].get() == ""
     page.scan("select", lbl(OLD))                                    # tested before
-    assert errors[-1] == "Label already tested" and not page.ctl.sent
+    assert errors[-1] == "Label already tested" and len(page.ctl.sent) == 1
     page.scan("select", lbl(S1))
-    assert page.ctl.sent == [("scan", "select", lbl(S1), S1)] and taken[S1] == "TESTING"
-    assert page._scan_box_expected() == "shift" and page.scan_entries["shift"].get() == ""
+    assert page.ctl.sent[-1] == ("scan", "select", lbl(S1), S1) and taken[S1] == "TESTING"
+    assert page._scan_box_expected() == "shift"
     page.scan("select", lbl(H1))                                     # SELECT box already done
     assert page.ctl.sent[-1] == ("scan", "select", lbl(H1), "") and H1 not in taken
     page.scan("shift", lbl(S1))                                      # the SELECT cable's label again
-    assert errors[-1] == "Wrong label" and len(page.ctl.sent) == 2
+    assert errors[-1] == "Wrong label" and len(page.ctl.sent) == 3
     page.scan("shift", lbl(H1, sep=False))
-    assert page.ctl.sent[-1] == ("scan", "shift", lbl(H1, sep=False), H1)
+    assert page.ctl.sent[-1] == ("scan", "shift", lbl(H1, sep=False), H1, INFO)
     assert page._scan_box_expected() is None
     page._flow = "run_both"
     page._pc_part_done({"part_id": "P1", "type": "AT", "model": "58810-K1000", "verdict": "NG",
@@ -203,6 +217,15 @@ def test_console_both_labels_are_scanned_unique_and_matching(monkeypatch):
                         "stages": [{"stage": "select", "verdict": "OK"}, {"stage": "shift", "verdict": "NG"}]})
     assert taken[S1] == "OK" and taken[H1] == "NG"
     assert page.printed == []                                       # SHIFT NG: no label at all
+
+
+def test_console_shift_label_waits_for_the_unsaved_part(monkeypatch):
+    S1, H1 = "261023I1G1A0000006", "261023I1G1A0000007"
+    page, taken, errors = _console(monkeypatch)
+    page.scan("select", lbl(S1))
+    page.store.pending = lambda: ["P0"]
+    page.scan("shift", lbl(H1))
+    assert len(page.ctl.sent) == 1 and H1 not in taken and "not saved yet" in page.status[-1]
 
 
 def test_console_at_prints_both_labels_only_when_both_cables_pass(monkeypatch):
@@ -221,21 +244,20 @@ def test_console_mt_two_labels_and_stop_frees_untested_codes(monkeypatch):
     M1, M2, H9 = "261023I1G1A0000004", "261023I1G1A0000005", "261023I1G1A0000009"
     page, taken, errors = _console(monkeypatch)
     page.settings["test"]["model_type"] = "MT"
-    page.scan("shift", lbl(M2))                                      # either order
     page.scan("select", lbl(M1))
-    assert page.ctl.sent == [("scan", "shift", lbl(M2), M2), ("scan", "select", lbl(M1), M1)]
+    page.scan("shift", lbl(M2))
+    assert page.ctl.sent == [("scan", "select", lbl(M1), M1), ("scan", "shift", lbl(M2), M2, INFO)]
     page._flow = "run_both"
     page._pc_part_done({"part_id": "P2", "type": "MT", "verdict": "OK", "trace_select": M1,
                         "trace_shift": M2, "stages": [{"stage": "select", "verdict": "OK"},
                                                       {"stage": "shift", "verdict": "OK"}]})
     assert taken == {M1: "OK", M2: "OK"} and page.printed == [("BOTH", M1)]
-    # one label scanned, then STOP before the test started -> its code is not kept
-    page._set_flow = lambda st: None
+    # SELECT label scanned, then STOP: the controller drops it -> its code is freed
     page._flow, page._scanned = "scan_both", {}
-    page.scan("shift", lbl(H9))
+    page.scan("select", lbl(H9))
     assert taken[H9] == "TESTING"
-    page._pc_part_done({"part_id": "P3", "type": "AT", "verdict": "ABORTED", "stages": []})
-    assert H9 not in taken
+    page._scans_dropped()
+    assert H9 not in taken and page._scanned == {} and page.scan_entries["select"].get() == ""
 
 
 def test_console_scan_is_refused_when_the_database_cannot_check(monkeypatch):

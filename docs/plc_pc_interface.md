@@ -230,9 +230,14 @@ rewritten when both axes are idle; RUN waits for them. If the other axis is stuc
 routine), the return is skipped and the axis stays at P1. **To verify on the machine**: the PLC
 recalculates D02018 after the write (the simulator does; otherwise the axis would stay at P1).
 
-* MT and AT: RUN → flow `scan_both`: SELECT label + SHIFT label (either order, each its own code; a
-  box scanned twice or the other cable's code is refused) → flow `run_both`: both routines together,
-  each tracked on its own → one part. Nothing moves until both labels are in.
+* MT and AT: auto-arm - the console sends `("arm", info)` while a model, Type and target are set
+  (None otherwise). Idle, armed and nothing blocking (open homing done, no fault / operation,
+  parameters confirmed, `run_blocker` clear) → flow `scan_both`: SELECT label, then SHIFT label (each
+  its own code; SHIFT first, a box scanned twice or the SELECT code again is refused). No part exists
+  while waiting, so ORIGIN / alarm reset / jog work. The SHIFT scan carries the console's conditions
+  and starts the part (homing first if an axis is away) → flow `run_both`: both routines together,
+  each tracked on its own → one part → armed again. A part that cannot start, STOP, or disarm drops
+  the labels (`scans_dropped`: the console frees their codes). RUN arms (or reports why not).
   **Refused unless `mt_parallel_verified`** (never silently made sequential).
 * Refused: scans while testing or before RUN, invalid type, RUN while active, model change
   during a part. Label check (`friction_tester/label_scan.py`): the ISO 15434 label must hold the loaded

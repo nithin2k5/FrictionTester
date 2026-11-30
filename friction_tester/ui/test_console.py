@@ -648,6 +648,7 @@ class TestConsolePage(tk.Frame):
         # Test flow state (see start_flow / on_scan)
         self._claims = {}            # cable ("select" / "shift" / "both") -> traceability code in TBL_SCANS
         self._scanned = {}           # scan_both: cable -> accepted traceability code of this part
+        self._arm_sent = False       # PC interface: the last ("arm", info) sent to the controller
         self._scan_busy = False      # a label's traceability code is being checked
         self._flow = "idle"
         self._pending = set()            # cables whose test is still running
@@ -909,6 +910,8 @@ class TestConsolePage(tk.Frame):
                 self.panels[n].show_pc_result(ev[2], f"Source: {pp.PROFILE_TITLE}")
             elif kind == "part_done":
                 self._pc_part_done(ev[1])
+            elif kind == "scans_dropped":
+                self._scans_dropped()
             elif kind == "open_home":
                 if ev[1] == "start":
                     self._show_homing_popup(ev[2])
@@ -935,7 +938,35 @@ class TestConsolePage(tk.Frame):
                                  "until it is saved", theme.FAIL, 15)
         if last is not None:
             self._show_pc_status(last[1], last[2])
+        self._pc_update_arm()
         self.after(100, self._drain_pc)
+
+    def _pc_arm_info(self):
+        """What the controller arms with (model, type, part number), or None while the
+        console is not ready for a part: no model / Type, no target, or skip_scan."""
+        t = self.settings["test"]
+        model, mtype = t["select"].get("model"), t.get("model_type", "")
+        if self._skip_scan() or not model or mtype not in ("MT", "AT") or self.counters.get("target", 0) <= 0:
+            return None
+        return {"model": model, "type": mtype, "part_number": t.get("part_number", "")}
+
+    def _pc_update_arm(self):
+        """Auto-arm: once the console is ready (and the axes are home), the controller waits
+        for the SELECT label, then the SHIFT label, then starts the part - no RUN needed."""
+        info = self._pc_arm_info()
+        if info != self._arm_sent:
+            self._arm_sent = info
+            self.ctl.submit("arm", info)
+
+    def _scans_dropped(self):
+        """The controller dropped this part's labels (STOP, or the test could not start):
+        free their codes so they can be scanned again."""
+        self._release_scans(self._claims)
+        self._claims, self._scanned = {}, {}
+        for e in self.scan_entries.values():
+            e.delete(0, "end")
+        if self._flow == "scan_both":
+            self._set_flow("scan_both")
 
     # ============================================ plc kd.pdf profile (client reference)
     def _start_kd(self):
@@ -1014,7 +1045,8 @@ class TestConsolePage(tk.Frame):
         graphs and labels so the console is ready for the next part of the same model. The
         verdict stays in the status line and the counters; INCOMPLETE / ABORTED parts are
         not cleared, so their reasons stay on screen."""
-        if self._flow != "idle" or (self.ctl is not None and self.ctl.part is not None):
+        if self._flow not in ("idle", "scan_both") or self._scanned or \
+                (self.ctl is not None and self.ctl.part is not None):
             return                               # a new part already started: leave its screen alone
         if self.sampler is not None:
             for key, _t, _s in self.SIDES:
@@ -1027,7 +1059,8 @@ class TestConsolePage(tk.Frame):
         if record["verdict"] == "OK" and getattr(self, "_label_error", None):
             self._set_status(f"Part OK saved - {self._label_error}", theme.FAIL, 15)
             return
-        self._set_status(f"Part {record['verdict']} saved - ready for the next {model} part: press RUN",
+        nxt = "scan the SELECT label" if self._flow == "scan_both" else "press RUN"
+        self._set_status(f"Part {record['verdict']} saved - ready for the next {model} part: {nxt}",
                          theme.PASS if record["verdict"] == "OK" else theme.FAIL, 8)
 
     def _pc_part_done(self, record):
@@ -2006,7 +2039,7 @@ class TestConsolePage(tk.Frame):
     # STOP returns it to idle.
     FLOW_TEXT = {
         "idle": ("Press RUN", theme.MUTED),
-        "scan_both": ("Scan SELECT + SHIFT labels", theme.TITLE_FG),
+        "scan_both": ("Scan SELECT label", theme.TITLE_FG),
         "run_both": ("SELECT + SHIFT testing", theme.UPDATE),
         "at_scan_select": ("AT · Scan SELECT label", theme.TITLE_FG),
         "at_run_select": ("AT · SELECT testing", theme.UPDATE),
@@ -2023,6 +2056,8 @@ class TestConsolePage(tk.Frame):
         text, color = self.FLOW_TEXT[state]
         if self._skip_scan() and state == "at_scan_shift":
             text = "AT · Press RUN for SHIFT"
+        if state == "scan_both":
+            text = "Scan SHIFT label" if "select" in self._scanned else "Scan SELECT label"
         mtype = self.settings["test"].get("model_type", "")
         if state in ("scan_both", "run_both") and mtype:
             text = f"{mtype} · {text}"
@@ -2211,7 +2246,7 @@ class TestConsolePage(tk.Frame):
             return
         _ui.info(f"scan {key.upper()}: {label!r}")
         if self._flow == "scan_both":
-            expect = key if key not in self._scanned else None
+            expect = self._scan_box_expected()
         else:
             expect = {"at_scan_select": "select", "at_scan_shift": "shift", "mt_scan": key}.get(self._flow)
         if expect != key or self._skip_scan():
@@ -2220,6 +2255,13 @@ class TestConsolePage(tk.Frame):
         if self._scan_busy:
             self._set_status("Still checking the last label - wait a moment", theme.BUSY)
             return
+        if self._flow == "scan_both" and key == "shift":       # this label starts the test
+            why = self._shift_scan_blocker()
+            if why:
+                self._log_scan(key, label, "-", f"not taken: {why}")
+                self.scan_entries[key].delete(0, "end")
+                self._set_status(f"SHIFT label not taken: {why}", theme.FAIL, hold=8)
+                return
         try:
             parsed = self._parse_label(label)
         except ScanError as exc:
@@ -2242,11 +2284,22 @@ class TestConsolePage(tk.Frame):
             self._log_scan(key, label, parsed["trace"], "accepted (uniqueness not checked)")
             self._dispatch_scan(key, label, parsed["trace"])
 
+    def _shift_scan_blocker(self):
+        """Why the SHIFT label (which starts the test) cannot be taken now, or None."""
+        if self.pc and self.store.pending():
+            self.store.retry()
+            return f"{len(self.store.pending())} finished part(s) not saved yet - retrying the database"
+        try:
+            self._pc_info()
+        except ValueError as exc:
+            return f"test conditions: {exc}"
+        return None
+
     def _dispatch_scan(self, key, label, trace):
         """Hand a label to the part flow."""
         if self._flow == "scan_both" and trace:
             self._scanned[key] = trace           # this cable's label is in; outline the other box
-            self._outline_scan_box()
+            self._set_flow("scan_both")
         if self._flow == "mt_scan":
             for e in self.scan_entries.values():   # MT: one label for both cables
                 if e.get().strip() != label:
@@ -2254,14 +2307,19 @@ class TestConsolePage(tk.Frame):
                     e.insert(0, label)
         if self.shared or self.pc:
             if self.pc:
-                self.ctl.submit("scan", key, label, trace)
+                if self._flow == "scan_both" and key == "shift" and trace:
+                    self.ctl.submit("scan", key, label, trace, self._pc_info())   # starts the part
+                else:
+                    self.ctl.submit("scan", key, label, trace)
             else:
                 self.flow.scan(key, label)
             return
         state = self._flow
         if state == "scan_both":
             if not trace:
-                self._set_status(f"{key.upper()} label already scanned - scan the other label", theme.BUSY)
+                want = self._scan_box_expected()
+                self._set_status(f"Scan the {want.upper()} label" if want else "Both labels scanned",
+                                 theme.BUSY)
             elif len(self._scanned) == 2:
                 self._set_flow("run_both")
                 self._start_cable_tests([0, 1])

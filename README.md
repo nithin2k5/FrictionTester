@@ -58,7 +58,7 @@ testing (MT and AT: both cables together) needs `mt_parallel_verified`; results 
   reset stay off). `--show` prints the values, `--disable` turns writes off again.
 - **Cable routine**: fixture checks (configurable) → home if not referenced → measurement-start
   positioning → PULL / PUSH with force acquisition → evaluation.
-- **MT and AT**: RUN → SELECT label + SHIFT label (either order) → both routines together → one part.
+- **MT and AT**: (armed automatically) SELECT label → SHIFT label → both routines together → one part.
 - **Model parameters**: Model Settings → *PLC Parameters*; sent when both axes are idle, confirmed by
   readback, frozen for the active part.
 - **STOP** cancels the application sequence and clears its requests; the screen says *machine stop NOT
@@ -157,12 +157,16 @@ must contain the loaded part number (spaces and hyphens ignored); a label for an
 
 ### Test flow (by model Type)
 
-Load a model with **Model Change** (its Type, MT or AT, comes from Model Settings), then press
-**RUN**. The Scan Result strip shows the current step and the box to scan into is outlined.
+Load a model with **Model Change** (its Type, MT or AT, comes from Model Settings) and set the
+target. **No RUN is needed**: once the Test Console is open, the axes are home (home on open), the
+parameters are confirmed and nothing else blocks a part, the SELECT box is outlined and focused.
 
-- **MT and AT** — scan the **SELECT** label and the **SHIFT** label (either order; each cable has its
-  own label) → SELECT and SHIFT CABLE tests start **at the same time** → part complete when both
-  finish. Nothing moves until both labels are accepted.
+- **MT and AT** — scan the **SELECT** label → the SHIFT box is outlined and focused → scan the
+  **SHIFT** label → SELECT and SHIFT CABLE tests start **at the same time** → part complete when
+  both finish → the SELECT box is focused again for the next part. Nothing moves until both labels
+  are accepted; an axis away from origin is homed after the SHIFT label, then the test starts.
+- The SHIFT box is refused before the SELECT label; the second label must not be the first one's.
+- RUN still works: it arms the flow (useful after the target is set) and reports why it cannot.
 - PC interface mode only; the shared-cycle / kd modes (PLC runs the cycle) keep AT one cable at a time.
 
 A label (ISO 15434 2D code: `[)>` `06`, `V` supplier, `P` part number, `S` ALC code, `T`
@@ -174,9 +178,10 @@ SHIFT), MT one label for the part.
 Bench use only: `test.skip_scan = true` starts tests from RUN with no label (MT: RUN → both; AT:
 RUN → SELECT, RUN again → SHIFT); results are saved with an empty label.
 
-After a part completes the flow waits for the next part's first scan. Scans in the wrong box or
-while a test is running are refused with a message. **STOP** cancels the flow (and pulses
-`test_stop` if set). Model Change is blocked while a flow is active.
+After a part completes the flow waits for the next part's SELECT label. Scans in the wrong box or
+while a test is running are refused with a message. **STOP** cancels the part or the scanned
+labels (their codes are freed) and the flow waits for a SELECT label again (pulses `test_stop` if
+set). While it waits for labels, ORIGIN, alarm reset and jog work. Model Change is blocked while a flow is active.
 
 Each cable test uses a PLC handshake set in `settings.json` → `test.commands`: the app pulses
 `start_select` / `start_shift` and waits (up to 5 min) for `done_select` / `done_shift` to turn ON.

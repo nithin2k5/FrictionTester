@@ -225,39 +225,46 @@ def test_parameters_frozen_during_an_active_part():
     r.confirm_params()
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
+    r.ctl.submit("scan", "select", "S")
+    r.ctl.submit("scan", "shift", "H")
+    r.step()
+    assert r.ctl.part is not None
     new = list(PARAMS)
     new[2] = 120
     r.ctl.submit("params", "M1", new)
     r.step()
     assert "frozen" in r.messages()[-1] and r.sim.D[4202] == 100
-    r.ctl.submit("scan", "select", "S")
-    r.ctl.submit("scan", "shift", "H")
     r.until(lambda: r.ctl.flow == "idle")
     r.until(lambda: r.sim.D[4202] == 120)            # applied after the part
 
 
 # ------------------------------------------------------------------ AT / MT
 def test_at_part_order_and_one_result():
-    """Both labels are scanned first (either order), then both cables are tested together."""
+    """SELECT label, then SHIFT label; the SHIFT label starts both cables together."""
     r = Rig()
     r.confirm_params()
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
+    assert r.ctl.flow == "scan_both" and "scan the SELECT label" in r.messages()[-1]
     r.ctl.submit("scan", "shift", "SHF-1")
     r.step()
-    assert "scan the SELECT label" in r.messages()[-1] and r.ctl.flow == "scan_both"
-    r.ctl.submit("scan", "shift", "AGAIN")
+    assert "Scan the SELECT label first" in r.messages()[-1] and not r.ctl.scans
+    r.ctl.submit("scan", "select", "SEL-1")
+    r.step()
+    assert "scan the SHIFT label" in r.messages()[-1]
+    r.ctl.submit("scan", "select", "AGAIN")
     r.step()
     assert "already scanned" in r.messages()[-1]
     r.run(1.0)
+    assert r.ctl.part is None
     assert r.sim.starts["select"]["pull"] == 0 and r.sim.starts["shift"]["pull"] == 0
-    r.ctl.submit("scan", "select", "SEL-1")
+    r.ctl.submit("scan", "shift", "SHF-1")
     r.until(lambda: all(r.sim.axes[a].seq["pull"].word != 0 for a in pp.AXES))
     assert r.ctl.flow == "run_both"
     r.ctl.submit("scan", "select", "AGAIN")
     r.step()
     assert "test is running" in r.messages()[-1]
-    r.until(lambda: r.ctl.flow == "idle")
+    r.until(lambda: r.parts())
     parts = r.parts()
     assert len(parts) == 1 and parts[0]["verdict"] == "OK" and parts[0]["counted"]
     assert [s["stage"] for s in parts[0]["stages"]] == ["select", "shift"]
@@ -267,8 +274,11 @@ def test_at_part_order_and_one_result():
         assert r.sim.starts[axis] == {"home": 0, "pull": 1, "push": 1, "meas": 2}
         assert r.sim.axes[axis].pos == 1_000_000
         assert r.sim.axes[axis].params["meas_start"] == 100          # real value written back
+    r.step()
+    assert r.ctl.flow == "scan_both"                                  # armed again for the next part
     assert r.ctl.params["state"] == "confirmed" and not r.ctl.origin_zeroed
     assert r.requests_clear()
+
 
 def test_stop_while_going_to_origin_rewrites_the_parameters():
     """STOP between the Measurement-start-0 write and its restore: the model's real
@@ -308,22 +318,22 @@ def test_part_is_logged_two_seconds_after_shift():
 
 
 def test_waiting_before_shift_does_not_count_against_the_part_timeout():
-    """Field log: SELECT OK, the operator came back ~2 h later and pressed RUN - SHIFT was
-    failed with 'part timeout (600 s)' as soon as it started."""
+    """The wait for the labels is not machine time: a SHIFT label scanned long after the
+    SELECT label starts a normal part."""
     r = Rig(timeouts={"part": 600.0})
     r.confirm_params()
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "SEL-1")
-    r.ctl.submit("scan", "shift", "SEL-1-H")
-    r.clock.t += 700.0                                              # the part waits for the SHIFT scan
+    r.step()
+    r.clock.t += 700.0                                              # the operator comes back later
     r.step()
     r.ctl.submit("scan", "shift", "SHF-1")
     r.step()
-    r.ctl.submit("run", dict(INFO, type="AT"))                     # RUN while SHIFT runs: wait, not STOP
+    r.ctl.submit("run", dict(INFO, type="AT"))                     # RUN while testing: wait, not STOP
     r.step()
     assert "still running, wait" in r.messages()[-1]
-    r.until(lambda: r.ctl.flow == "idle")
+    r.until(lambda: r.parts())
     assert r.parts()[0]["verdict"] == "OK" and not r.ctl.fault
 
 
@@ -376,7 +386,7 @@ def test_invalid_type_and_duplicate_run_refused():
     r.step()
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
-    assert "already active" in r.messages()[-1]
+    assert "Waiting for the labels" in r.messages()[-1]
 
 
 def test_request_held_through_completion_then_released():
@@ -656,9 +666,10 @@ def test_stop_then_late_completion_is_ignored():
     assert r.sim.axes["select"].seq["pull"].word == 0
     assert [p["verdict"] for p in r.parts()] == ["ABORTED"] and not r.parts()[0]["counted"]
     assert not [e for e in r.events if e[0] == "axis_result"]
+    assert r.ctl.flow == "scan_both"                    # armed again: waits for the next labels
     r.ctl.submit("scan", "select", "LATE")
     r.step()
-    assert "press RUN first" in r.messages()[-1]
+    assert "SELECT label accepted" in r.messages()[-1] and r.ctl.part is None
 
 
 def test_one_axis_fails_while_the_other_finishes():
@@ -916,7 +927,8 @@ def test_sampler_records_why_loadcell_reads_fail():
 
 
 def test_run_waits_for_both_axes_at_origin():
-    """RUN pressed while both axes are homing waits, then starts by itself when both are home."""
+    """RUN while both axes are homing: the label scan waits for the homing, and the SHIFT
+    label then starts the part."""
     r = Rig()
     r.confirm_params()
     r.ctl.submit("home", "all")
@@ -924,12 +936,31 @@ def test_run_waits_for_both_axes_at_origin():
     assert set(r.ctl.manual) == {"shift", "select"}
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
-    assert r.ctl.part is None and r.ctl.pending_run is not None
-    assert "Waiting for" in r.messages()[-1]
-    assert r.sim.starts["select"]["pull"] == 0
-    r.until(lambda: r.ctl.part is not None, limit=60)          # armed once both are home
+    assert r.ctl.flow == "idle" and "Waiting for the axes" in r.messages()[-1]
+    r.until(lambda: r.ctl.flow == "scan_both", limit=60)        # armed once both are home
     assert r.sim.starts["select"]["home"] == 1 and r.sim.starts["shift"]["home"] == 1
-    assert r.ctl.pending_run is None
+    r.ctl.submit("scan", "select", "S")
+    r.ctl.submit("scan", "shift", "H")
+    r.step()
+    assert r.ctl.part is not None and r.ctl.pending_run is None
+
+
+def test_an_axis_away_from_origin_is_homed_after_the_shift_label():
+    r = Rig()
+    r.confirm_params()
+    r.ctl.submit("run", dict(INFO, type="AT"))
+    r.step()
+    r.sim.axes["shift"].origin_complete = False
+    r.step()
+    r.ctl.submit("scan", "select", "S")
+    r.ctl.submit("scan", "shift", "H")
+    r.step()
+    assert r.ctl.part is None and r.ctl.pending_run is not None and set(r.ctl.manual) == {"shift"}
+    r.ctl.submit("scan", "shift", "H2")
+    r.step()
+    assert "starts when both axes are at origin" in r.messages()[-1]
+    r.until(lambda: r.ctl.part is not None, limit=60)
+    assert r.ctl.part["labels"] == {"select": "S", "shift": "H"}
 
 
 def test_run_homes_an_axis_that_is_not_at_origin_first():
@@ -947,17 +978,36 @@ def test_run_homes_an_axis_that_is_not_at_origin_first():
 def test_stop_cancels_a_waiting_run():
     r = Rig()
     r.confirm_params()
-    r.ctl.submit("home", "all")
-    r.step()
     r.ctl.submit("run", dict(INFO, type="AT"))
+    r.step()
+    r.sim.axes["shift"].origin_complete = False
+    r.step()
+    r.ctl.submit("scan", "select", "S")
+    r.ctl.submit("scan", "shift", "H")
     r.step()
     assert r.ctl.pending_run is not None
     r.ctl.submit("stop")
     r.step()
-    assert r.ctl.pending_run is None
+    assert r.ctl.pending_run is None and not r.ctl.scans
+    assert [e for e in r.events if e[0] == "scans_dropped"]
     r.until(lambda: not r.ctl.manual, limit=30)
     r.run(1.0)
     assert r.ctl.part is None and not r.parts()
+
+
+def test_arm_follows_the_console_and_waits_for_blockers():
+    r = Rig()
+    r.ctl.submit("arm", dict(INFO, type="AT"))
+    r.step()
+    assert r.ctl.flow == "idle"                          # parameters not confirmed yet
+    r.confirm_params()
+    r.until(lambda: r.ctl.flow == "scan_both")
+    r.ctl.submit("scan", "select", "S")
+    r.step()
+    r.ctl.submit("arm", None)                            # model / target gone
+    r.step()
+    assert r.ctl.flow == "idle" and not r.ctl.scans
+    assert [e for e in r.events if e[0] == "scans_dropped"]
 
 
 class FakeDaq:
@@ -1576,6 +1626,7 @@ def test_console_clears_after_both_cables_are_logged():
         page = tc.TestConsolePage.__new__(tc.TestConsolePage)
         tk.Frame.__init__(page, root)
         page.settings, page._flow, page.status = settings, "idle", tk.Label(page)
+        page._scanned = {}
         page.ctl = SimpleNamespace(part=None)
         page.sampler = SimpleNamespace(captures={"select": object(), "shift": object()})
         page.panels = [tc.CablePanel(page, title, copy.deepcopy(settings["test"][key]))
