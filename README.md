@@ -239,7 +239,7 @@ label is never read as a part label.
   the filtered dates.
 - Placeholders: `@partNumber@` `@modelName@` `@alcCode@` `@vendorCode@` (the scanned label's V field)
   `@eoNumber@` `@lotNo@` (the box's last traceability code) `@serialNo@` `@lotQty@` `@lotCount@`
-  `@empCode@` `@machineID@` (`test.machine_id`) `@machineID_NoAlphabet@` `@ddMMyy@` `@dd/MM/yy@` `@HH:mm:ss@`.
+  `@empCode@` `@machineID@` (`test.machine_id`, default 2 - Machine ID on the COM Setting page) `@machineID_NoAlphabet@` `@ddMMyy@` `@dd/MM/yy@` `@HH:mm:ss@`.
   Each lot event is logged as `LOT`.
 
 ## Admin

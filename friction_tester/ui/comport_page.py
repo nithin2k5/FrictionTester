@@ -9,6 +9,7 @@ the right. Every device row has the same columns:
   TEST, plus test bits and a D-register read.
 * Loadcells — two KOMEIN AM-50LW indicators: CONNECT / TEST / ZERO.
 * NI DAQ — NI USB-6210 analog input: TEST.
+* Machine — the Machine ID printed on the lot label (MC ID).
 """
 
 import threading
@@ -86,6 +87,7 @@ class ComPortPage(tk.Frame):
         self._build_plc_card(left)
         self._build_loadcell_card(left)
         self._build_daq_card(left)
+        self._build_machine_card(left)
         self._build_log_card(body).grid(row=0, column=1, sticky="nsew")
 
         self.refresh_hardware(log=False)
@@ -106,7 +108,7 @@ class ComPortPage(tk.Frame):
         """Every editable field as typed (PLC, loadcells, NI DAQ device and sensor rows)."""
         fields = [self.cb_plc_port, self.cb_plc_baud, self.ent_plc_station, self.ent_plc_bits,
                   self.ent_reg_addr, self.ent_reg_points, self.cb_daq_dev, self.cb_daq_term,
-                  self.ent_daq_rate, self.ent_daq_samples]
+                  self.ent_daq_rate, self.ent_daq_samples, self.ent_machine_id]
         for w in self.lc_rows:
             fields += [w["port"], w["baud"], w["id"]]
         for w in self.sensor_rows:
@@ -815,6 +817,17 @@ class ComPortPage(tk.Frame):
 
         self._with_volts(i, apply)
 
+    # ============================================================ machine
+    def _build_machine_card(self, parent):
+        body = self._card(parent, "Machine", "Machine ID  ·  printed as MC ID on the lot label")
+        row = tk.Frame(body, bg=CARD_BG)
+        row.pack(fill="x")
+        self._label(row, "Machine ID", fg=theme.HEADER_FG, size=9, bold=True).pack(side="left", padx=(8, 6))
+        self.ent_machine_id = self._entry(row, self.settings["test"].get("machine_id", ""), width=10,
+                                          justify="center")
+        self.ent_machine_id.pack(side="left")
+        self._label(row, "Then Save.", fg=theme.MUTED, size=9).pack(side="left", padx=(10, 0))
+
     # ================================================================ log
     def _build_log_card(self, parent):
         card = tk.Frame(parent, bg=CARD_BG, highlightbackground=theme.BORDER, highlightthickness=1)
@@ -867,6 +880,7 @@ class ComPortPage(tk.Frame):
             self.settings["plc"] = self._plc_config()
             self.settings["loadcells"] = [self._lc_config(i) for i in range(len(self.loadcells))]
             self.settings["daq"] = self._daq_config()
+            self.settings["test"]["machine_id"] = self.ent_machine_id.get().strip()
             save_settings(self.settings)
         except Exception as exc:
             self.log(f"Settings not saved: {exc}")

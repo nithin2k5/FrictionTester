@@ -85,14 +85,14 @@ def test_label_printer_fills_the_trace_fields():
 def test_settings_v11_turns_scanning_on():
     from friction_tester.config import migrate
     new = migrate({"settings_version": 10, "test": {"skip_scan": True, "label_rule": {"mode": "none"}}})
-    assert new["settings_version"] == 14 and new["test"]["skip_scan"] is False
+    assert new["settings_version"] == 15 and new["test"]["skip_scan"] is False
     assert "label_rule" not in new["test"] and "scanned label" in new["migrated"][0]
 
 
 def test_settings_v12_drops_the_label_formats():
     from friction_tester.config import migrate
     new = migrate({"settings_version": 11, "test": {"scan": {"formats": ["{ALC}{TRACE}"], "unique_trace": True}}})
-    assert new["settings_version"] == 14 and new["test"]["scan"] == {"unique_trace": False}
+    assert new["settings_version"] == 15 and new["test"]["scan"] == {"unique_trace": False}
     assert "part number" in new["migrated"][0] and "unique_trace turned off" in new["migrated"][1]
 
 

@@ -15,7 +15,8 @@ SETTINGS_FILE = Path(__file__).resolve().parent.parent / "settings.json"
 # 12 = labels: ISO 15434 2D code, part number + ALC code checked, T field = traceability code.
 # 13 = traceability uniqueness check (test.scan.unique_trace) turned off for now.
 # 14 = both axes may run together (machine_profile.mt_parallel_verified true): MT and AT test both cables at once.
-SETTINGS_VERSION = 14
+# 15 = test.machine_id (lot label MC ID) 2 when blank; editable on the COM Setting page.
+SETTINGS_VERSION = 15
 
 LOADCELL_KGF_PER_V = 10.0      # indicator analogue output on the NI card: ~0.197 V at 1.97 kgf
 LVDT_MM_PER_V = 10.0           # LVDT output on the NI card: 10 V over 100 mm
@@ -105,7 +106,7 @@ DEFAULT_SETTINGS = {
         # on its own printer; the Test Console's "Print lot label" box switches it.
         "lot_printer_name": "LOTPRINTER",
         "lot_label_enabled": True,
-        "machine_id": "",          # @machineID@ on the lot label
+        "machine_id": "2",         # @machineID@ on the lot label (COM Setting page)
         "model_info": {},          # customer / ALC code of the loaded model, for the label fields
         # How the Test Console talks to the PLC.
         #   "kd":           client's updated reference "plc kd.pdf" (NLF, X axis):
@@ -443,6 +444,12 @@ def migrate(loaded):
             notes.append("machine_profile.mt_parallel_verified turned on: both cables are tested together")
             mp["mt_parallel_verified"] = True
         loaded["settings_version"] = 14
+    if version < 15:
+        t = loaded.get("test")
+        if isinstance(t, dict) and not str(t.get("machine_id", "2")).strip():
+            notes.append("test.machine_id set to 2 (the lot label's MC ID)")
+            t["machine_id"] = "2"
+        loaded["settings_version"] = 15
     if notes:
         loaded["migrated"] = notes
     return loaded
