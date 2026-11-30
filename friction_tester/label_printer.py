@@ -9,9 +9,6 @@ placeholders are replaced if the template contains them (others are left as is):
     {TRACE} {TRACE_SELECT} {TRACE_SHIFT} (traceability code from the scanned label)
     {CABLE} (SELECT / SHIFT for an AT cable's label, BOTH for an MT part's one label)
     {DATE} (YYYY-MM-DD) {TIME} (HH:MM:SS) {DATETIME} {YYYYMMDD} {HHMMSS}
-
-The batch label (production.py, settings test.batch_prn_template) also has
-    {BATCH_QTY} (the target) {BATCH_NO} (1, 2, ...) {BATCH_COUNT} {TARGET}
 """
 
 import ctypes
@@ -64,13 +61,10 @@ def template_path(name):
     return path
 
 
-def print_label(template, record, model_row=None, printer=DEFAULT_PRINTER, extra=None):
-    """Fill the template for this part and send it to the printer. Raises on failure.
-    extra: more placeholders (the batch label's {BATCH_QTY} {BATCH_NO} {BATCH_COUNT} {TARGET})."""
-    values = fields(record, model_row)
-    values.update(extra or {})
+def print_label(template, record, model_row=None, printer=DEFAULT_PRINTER):
+    """Fill the template for this part and send it to the printer. Raises on failure."""
     with open(template_path(template), "rb") as f:
-        data = render(f.read(), values)
+        data = render(f.read(), fields(record, model_row))
     send_raw(printer or DEFAULT_PRINTER, data, f"FTM label {record.get('model') or ''}".strip())
 
 

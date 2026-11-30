@@ -135,6 +135,7 @@ class ReportPage(tk.Frame):
         self._build_detail(main)
         self.status = tk.Label(self, text="", bg=theme.BG, fg=theme.MUTED, font=(theme.FONT, 10), anchor="w")
         self.status.pack(fill="x", pady=(6, 0))
+        self._sync_batch_btn()
         self.search()
 
     # ------------------------------------------------------------ widgets
@@ -178,6 +179,19 @@ class ReportPage(tk.Frame):
         self._label(bar, "every cable test saved by the Test Console", fg=theme.MUTED, size=10).pack(
             side="left", padx=(12, 0), pady=(5, 0))
         self._button(bar, "EXPORT CSV", self.export_csv, T.L_NEUTRAL_BTN).pack(side="right")
+        # Batch label for a short box (as in FeederCable): one model (the Model filter) and the
+        # quantity that went into the box, typed - the lot label of a box left part-filled.
+        self.btn_batch = self._button(bar, "PRINT BATCH LABEL", self.print_batch_label, T.L_WARN)
+        self.btn_batch.pack(side="right", padx=(0, 10))
+        self.batch_qty = tk.StringVar()
+        qty = tk.Entry(bar, textvariable=self.batch_qty, width=5, justify="center", font=(theme.FONT, 11, "bold"),
+                       relief="flat", bd=0, highlightthickness=1, highlightbackground=theme.BORDER,
+                       highlightcolor=theme.UPDATE)
+        qty.pack(side="right", padx=(4, 6), ipady=3)
+        self._label(bar, "BOX QTY", fg=theme.MUTED, size=8, bold=True).pack(side="right")
+        self.batch_hint = self._label(bar, "", fg=theme.MUTED, size=8)
+        self.batch_hint.pack(side="right", padx=(0, 8))
+        self.batch_qty.trace_add("write", lambda *_a: self._sync_batch_btn())
 
     def _build_filters(self):
         f = tk.Frame(self, bg=CARD_BG, highlightbackground=theme.BORDER, highlightthickness=1)
@@ -203,6 +217,7 @@ class ReportPage(tk.Frame):
             e.bind("<Key>", lambda ev: ev.keysym != "Return" and self.cb_period.set("Custom"), add="+")
         self.ent_model = self._entry(self._field(row, "Model"), 13)
         self.ent_model.pack(ipady=3)
+        self.ent_model.bind("<KeyRelease>", lambda _e: self._sync_batch_btn(), add="+")
         self.ent_text = self._entry(self._field(row, "Label / lot"), 15)
         self.ent_text.pack(ipady=3)
         self.cb_stage = self._combo(self._field(row, "Cable"), STAGES, 7)
@@ -605,6 +620,118 @@ class ReportPage(tk.Frame):
         return top
 
     # ------------------------------------------------------------ export
+    # ------------------------------------------------------------ batch label (short box)
+    def _batch_ready(self):
+        """(model, qty) when a batch label can be printed: one model typed in the Model filter
+        and a box quantity above 0; else None."""
+        model = self.ent_model.get().strip()
+        try:
+            qty = int(self.batch_qty.get().strip())
+        except ValueError:
+            return None
+        return (model, qty) if model and qty > 0 else None
+
+    def _sync_batch_btn(self):
+        ready = self._batch_ready() is not None
+        self.btn_batch.config(state="normal" if ready else "disabled", cursor="hand2" if ready else "arrow",
+                              bg=T.L_WARN if ready else T.L_SURFACE_2)
+        self.batch_hint.config(text="" if ready else "type one model and the box qty")
+
+    def print_batch_label(self):
+        """The lot label for a box left part-filled: the model's details, the lot number of
+        its most recent OK part in the filtered dates, and the typed quantity."""
+        ready = self._batch_ready()
+        if ready is None:
+            return
+        model, qty = ready
+        try:
+            filters = self._filters()
+        except ValueError as exc:
+            messagebox.showerror("Batch Label", str(exc), parent=self)
+            return
+        result = {}
+
+        def worker():
+            try:
+                db.init_database()
+                result["master"] = db.get_model(model)
+                rows = db.list_test_results(date_from=filters["date_from"], date_to=filters["date_to"],
+                                            model=model, lot_result="OK", limit=LIMIT)
+                result["rows"] = [r for r in rows if (r.get("TR_MODEL") or "") == model]
+                result["error"] = None
+            except Exception as exc:
+                result["error"] = exc
+
+        def collect():
+            if not self._alive:
+                return
+            if "error" not in result:
+                self.after(100, collect)
+                return
+            self._batch_label_go(model, qty, filters, result)
+
+        self.status.config(text=f"Reading {model} for the batch label…", fg=theme.BUSY)
+        threading.Thread(target=worker, daemon=True).start()
+        self.after(100, collect)
+
+    def _batch_label_go(self, model, qty, filters, result):
+        from .. import lot_label
+        from ..label_scan import label_field, trace_code
+        if result["error"] is not None:
+            messagebox.showerror("Batch Label", f"Could not read the model's details: {result['error']}", parent=self)
+            self.status.config(text="", fg=theme.MUTED)
+            return
+        master, rows = result["master"], result["rows"]
+        span = f"{filters['date_from'] or '…'} → {filters['date_to'] or '…'}"
+        if not master:
+            messagebox.showwarning("Batch Label", f"Model '{model}' is not in Model Settings, so there is no "
+                                   "part number or ALC code to put on the label.", parent=self)
+            self.status.config(text="", fg=theme.MUTED)
+            return
+        if not rows:
+            messagebox.showwarning("Batch Label", f"No OK parts of '{model}' in {span}.\n\nA lot label carries "
+                                   "the lot number of the parts in the box, and there is none in these dates.",
+                                   parent=self)
+            self.status.config(text="", fg=theme.MUTED)
+            return
+        passed = len({r.get("TR_PART_UID") for r in rows})
+        if qty > passed and not messagebox.askyesno(
+                "Batch Label", f"You entered {qty}, but only {passed} part(s) of '{model}' were OK in {span}."
+                "\n\nPrint the label anyway?", parent=self):
+            self.status.config(text="", fg=theme.MUTED)
+            return
+        last = rows[0]                            # newest first
+        label = last.get("TR_LOT_VALUE") or last.get("TR_LABEL") or ""
+        t = self.settings["test"]
+        printer = (t.get("lot_printer_name") or "").strip() or lot_label.LOT_PRINTER
+        info = dict(pno=master.get("MM_PART_NUMBER") or "", model=model, alc=master.get("MM_ALC_CODE") or "",
+                    vendor_code=label_field(label, "V"), eo_number="", lot_no=trace_code(label) or label,
+                    qty=qty, count=qty, emp="", machine_id=t.get("machine_id", ""))
+        if not messagebox.askyesno(
+                "Batch Label", "Print a batch label for a part-filled box?\n\n"
+                f"Part       {info['pno']}\nModel      {model}\nLot        {info['lot_no']}\n"
+                f"Quantity   {qty}\nPrinter    {printer}\n\n{passed} part(s) OK in {span}.", parent=self):
+            self.status.config(text="", fg=theme.MUTED)
+            return
+        self.status.config(text=f"Printing the batch label for {model}…", fg=theme.BUSY)
+
+        def work():
+            if not lot_label.printer_online(printer):
+                err = f"'{printer}' is not available"
+            else:
+                try:
+                    lot_label.print_lot_label(info, printer)
+                    err = None
+                except Exception as exc:
+                    err = str(exc)
+            if self._alive:
+                self.after(0, lambda: self.status.config(
+                    text=f"Batch label sent to {printer}  ·  {info['pno']}  ·  lot {info['lot_no']}  ·  qty {qty}"
+                    if err is None else f"Batch label NOT printed: {err} - check LOTPRN.prn and the printer",
+                    fg=theme.PASS if err is None else theme.FAIL))
+
+        threading.Thread(target=work, daemon=True).start()
+
     def export_csv(self):
         if not self.rows:
             messagebox.showinfo("Export", "There are no rows to export. Run a search first.", parent=self)

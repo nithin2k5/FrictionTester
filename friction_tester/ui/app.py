@@ -106,7 +106,13 @@ class App:
                 "Close", f"{busy}.\n\nClose the Friction Tester anyway? The part will not be recorded.",
                 icon="warning", parent=self.root):
             return
-        if not confirmed and not self.confirm_leave(check_test=False):   # the test was asked above
+        short = getattr(page, "short_box", lambda: None)()
+        if short and not confirmed and not messagebox.askyesno(
+                "Box not full", f"{short}.\n\nClosing closes this box without a lot label (it can be printed "
+                "later from the Report page, PRINT BATCH LABEL). Close anyway?",
+                icon="warning", default="no", parent=self.root):
+            return
+        if not confirmed and not self.confirm_leave(check_test=False, check_box=False):   # asked above
             return
         self._closing = True
         self.lbl_title.config(text="Closing…")
@@ -244,7 +250,7 @@ class App:
     # Pages that need a sign-in every time they are opened.
     LOGIN_PAGES = {"admin", "model_settings", "comport_settings", "vision"}
 
-    def confirm_leave(self, check_test=True):
+    def confirm_leave(self, check_test=True, check_box=True):
         """Before leaving a page: ask first if a test is running (leaving stops it) or
         if the page has unsaved edits (COM Port, Model Settings)."""
         page = self.page if self.page is not None and self.page.winfo_exists() else None
@@ -254,6 +260,12 @@ class App:
         if busy and not messagebox.askyesno(
                 "Test in progress", f"{busy}.\n\nLeaving the Test Console stops it and the part will not be "
                 "recorded. Leave anyway?", icon="warning", default="no", parent=self.root):
+            return False
+        short = getattr(page, "short_box", lambda: None)() if check_box else None
+        if short and not messagebox.askyesno(
+                "Box not full", f"{short}.\n\nLeaving the Test Console closes this box without a lot label "
+                "(it can be printed later from the Report page, PRINT BATCH LABEL). Leave anyway?",
+                icon="warning", default="no", parent=self.root):
             return False
         if not getattr(page, "unsaved_changes", lambda: False)():
             return True

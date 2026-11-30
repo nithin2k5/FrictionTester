@@ -101,10 +101,11 @@ DEFAULT_SETTINGS = {
         # as a RAW job on this Windows printer. Blank template = no label.
         "printer_name": "FTM_PRINTER",
         "prn_template": "",        # PRN Template of the loaded model (set by Model Change)
-        # Batch label (friction_tester/production.py): printed once a part number's PASS count
-        # reaches its target (TBL_PART_PRODUCTION). A file in prn_templates/ or a full path.
-        "batch_prn_template": "batch_label.prn",
-        "production_pending": [],  # [part number, part id] PASSes not yet written to the database
+        # Lot (box) label, as in FeederCable (friction_tester/lot_label.py): prn_templates/LOTPRN.prn
+        # on its own printer; the Test Console's "Print lot label" box switches it.
+        "lot_printer_name": "LOTPRINTER",
+        "lot_label_enabled": True,
+        "machine_id": "",          # @machineID@ on the lot label
         "model_info": {},          # customer / ALC code of the loaded model, for the label fields
         # How the Test Console talks to the PLC.
         #   "kd":           client's updated reference "plc kd.pdf" (NLF, X axis):

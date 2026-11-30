@@ -155,7 +155,8 @@ CHAPTERS = [
     ("steps", [
         "Test Console: pick the model in the list and press MODEL CHANGE (or double-click it). "
         "The cable panels fill with its conditions and the PLC parameters are sent.",
-        "Set the production target if it is empty.",
+        "Type the Lot Qty (how many good parts make one box) and press Enter - it is asked for on "
+        "every Model Change.",
         "No RUN is needed: when the axes are home and the parameters confirmed, the SELECT box is "
         "outlined - the console waits for the SELECT label.",
         "Scan the SELECT cable's label, then the SHIFT cable's label (see Scanning Labels). The "
@@ -271,17 +272,16 @@ CHAPTERS = [
           "Without the database a label cannot be checked, so the test does not start."),
 ]),
 
-("Production Count and Batch Label", [
-    ("p", "Every part number has its own production target and PASS count, kept in the database - "
-          "switching part numbers or restarting the application keeps them."),
+("Lot (Box) Label", [
+    ("p", "As in the FeederCable tester: OK parts are counted into the open box (In Box) towards the "
+          "Lot Qty. A Model Change starts a new box from 0 and asks for the Lot Qty again."),
     ("kv", [
-        ("Model Change", "Loads the part number's target and count. A new part number asks for its "
-                         "target; the Target box changes it."),
-        ("Count", "+1 for every OK part once it is saved. NG and INCMP parts do not count."),
-        ("Batch label", "When the count reaches the target, one batch label prints (batch PRN "
-                        "template, settings test.batch_prn_template) and that part number's count "
-                        "starts again from 0. If the label does not print, the count is kept and it "
-                        "is tried again on the next OK part."),
+        ("Box full", "\"Lot quantity reached!\" - press OK to print the lot label on LOTPRINTER "
+                     "(Escape closes it without a label)."),
+        ("Print lot label", "The check box on the Lot card turns the lot label off or on."),
+        ("Box not full", "Changing the model, leaving the Test Console or closing the program asks "
+                         "first. The box's label can be printed later: Report page, type the model in "
+                         "the Model filter and the BOX QTY, then PRINT BATCH LABEL."),
     ]),
 ]),
 

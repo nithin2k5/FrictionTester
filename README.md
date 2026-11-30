@@ -102,7 +102,7 @@ Laid out like the LabVIEW *Friction Test Machine* measurement screen:
   - **Model Set** — models from `TBL_MODEL_MASTER`; select one and press **Model Change** to load
     its SELECT CABLE and SHIFT CABLE conditions into the two panels.
   - **Saved to** folder (default `data/`, opened by **OPEN**) and **Saved Number** per cable.
-  - **Progress Counter** (Target / Complete) and **O.K/N.G Counter** (A day / Cumulative, each
+  - **Lot** (Lot Qty / In Box, the open box's progress, "Print lot label") and **O.K/N.G Counter** (A day / Cumulative, each
     with **Del**). Day counts reset at the date change. `record_result()` updates them.
   - **Scan Result** — SELECT and SHIFT text boxes for the scanned barcodes.
   - **Test Run, Test Stop, Move Origin** (RUN / STOP / ORIGIN).
@@ -153,12 +153,12 @@ Type or scan a model number into **MODEL NO** and press Enter (or pick it in the
 MODEL CHANGE). The app fetches that model from `TBL_MODEL_MASTER`: part number, Type and the SELECT /
 SHIFT test conditions. Unknown model numbers show a "Model not found" pop-up. Every scanned label
 must contain the loaded part number (spaces and hyphens ignored); a label for another part shows a
-"Wrong label" pop-up and no test starts. RUN also needs a part number and a target.
+"Wrong label" pop-up and no test starts. RUN also needs a part number and a Lot Qty.
 
 ### Test flow (by model Type)
 
 Load a model with **Model Change** (its Type, MT or AT, comes from Model Settings) and set the
-target. **No RUN is needed**: once the Test Console is open, the axes are home (home on open), the
+Lot Qty. **No RUN is needed**: once the Test Console is open, the axes are home (home on open), the
 parameters are confirmed and nothing else blocks a part, the SELECT box is outlined and focused.
 
 - **MT and AT** — scan the **SELECT** label → the SHIFT box is outlined and focused → scan the
@@ -166,7 +166,7 @@ parameters are confirmed and nothing else blocks a part, the SELECT box is outli
   both finish → the SELECT box is focused again for the next part. Nothing moves until both labels
   are accepted; an axis away from origin is homed after the SHIFT label, then the test starts.
 - The SHIFT box is refused before the SELECT label; the second label must not be the first one's.
-- RUN still works: it arms the flow (useful after the target is set) and reports why it cannot.
+- RUN still works: it arms the flow (useful after the Lot Qty is set) and reports why it cannot.
 - PC interface mode only; the shared-cycle / kd modes (PLC runs the cycle) keep AT one cable at a time.
 
 A label (ISO 15434 2D code: `[)>` `06`, `V` supplier, `P` part number, `S` ALC code, `T`
@@ -220,23 +220,27 @@ through `ctypes`, no extra package).
 - Printing runs on a worker thread. A failure (printer missing or offline, file not found) or a model
   without a template is shown in the status line; each print is logged as `LABEL` in the event log.
 
-### Production count and batch label (per part number)
+### Lot (box) and lot label (as in the FeederCable tester)
 
-`friction_tester/production.py`, tables `TBL_PART_PRODUCTION` (target, count, batch number per part
-number) and `TBL_PRODUCTION_PASSES` (every counted part id, so a part counts once).
+`friction_tester/lot_label.py`, template `prn_templates/LOTPRN.prn` (35 x 25 mm TSPL, copied from
+FeederCable), printer **`LOTPRINTER`** (`test.lot_printer_name`) - its own printer and stock, so a lot
+label is never read as a part label.
 
-- **Model Change** loads the part number's target and count from the database (the model number when
-  the part number is blank). A part number without a target asks for one; the **Target** box changes
-  it (saved per part number). The progress bar shows `part · count / target · batch N`.
-- Every **OK** part that is saved adds one to its part number's count, written to the database at once.
-  NG / INCOMPLETE / ABORTED parts do not count. Other part numbers keep their counts.
-- When the count reaches the target, **one batch label** is printed with `test.batch_prn_template`
-  (default `batch_label.prn` in `prn_templates/`, same printer and printing code). Only after it
-  printed is the count lowered by the target (normally to 0) and the batch number raised. A failed
-  print keeps the count and is tried again on the next PASS, a target change or the next Model Change.
-  Extra placeholders: `{BATCH_QTY}` `{BATCH_NO}` `{BATCH_COUNT}` `{TARGET}`. Logged as `BATCH`.
-- PASSes that cannot be written (database down) wait in `test.production_pending` and are retried.
-- The per-part labels are unchanged (they still print after every OK part).
+- **Lot Qty** (how many good parts make one box) is typed for **every Model Change** (the box is
+  emptied on load; focus goes to it, Enter moves on to the SELECT box). No test starts without it.
+- **In Box** counts saved OK parts into the open box (`x/qty`); a model load starts a fresh box from 0,
+  nothing is carried over. A batch is numbered on its first part.
+- Box full: a modal **"Lot quantity reached!"** dialog. **OK** (Enter / space) prints the lot label;
+  Escape or the window X does not (logged). The panel keeps showing the full box until the next part.
+- **Print lot label** (Lot card) switches the lot label off / on (saved, no login).
+- A Model Change, leaving the Test Console or closing the program with a part-filled box asks first.
+- **Report page - PRINT BATCH LABEL**: for a box left part-filled. Type one model in the Model filter
+  and the BOX QTY; the label takes the model's part number / ALC and the lot of its newest OK part in
+  the filtered dates.
+- Placeholders: `@partNumber@` `@modelName@` `@alcCode@` `@vendorCode@` (the scanned label's V field)
+  `@eoNumber@` `@lotNo@` (the box's last traceability code) `@serialNo@` `@lotQty@` `@lotCount@`
+  `@empCode@` `@machineID@` (`test.machine_id`) `@machineID_NoAlphabet@` `@ddMMyy@` `@dd/MM/yy@` `@HH:mm:ss@`.
+  Each lot event is logged as `LOT`.
 
 ## Admin
 

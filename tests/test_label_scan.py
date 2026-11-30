@@ -170,7 +170,6 @@ def _console(monkeypatch, scanned=None):
             self._flow, self.pc, self.shared = "scan_both", True, False
             self.ctl, self.status, self.printed = _Ctl(), [], []
             self.counters = {"target": 0}
-            self.prod = {"part": "43790-BM400", "target": 0, "count": 0, "batch_no": 0}
 
         def after(self, _ms, fn):
             fn()
@@ -241,7 +240,7 @@ def test_console_label_scanned_while_not_ready_says_why(monkeypatch):
     page._flow = "idle"
     page.scan("select", lbl("261023I1G1A0000008"))
     title, text = errors[-1]
-    assert title == "Not ready" and "set the production target" in text
+    assert title == "Not ready" and "enter the Lot Qty" in text
     assert not page.ctl.sent and page.scan_entries["select"].get() == ""
     page.counters["target"], page._arm_block = 10, "Parameters not confirmed for M1"
     page.scan("select", lbl("261023I1G1A0000008"))
