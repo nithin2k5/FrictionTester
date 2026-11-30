@@ -14,7 +14,8 @@ SETTINGS_FILE = Path(__file__).resolve().parent.parent / "settings.json"
 # 11 = a test starts only from a scanned label (skip_scan off), traceability codes unique.
 # 12 = labels: ISO 15434 2D code, part number + ALC code checked, T field = traceability code.
 # 13 = traceability uniqueness check (test.scan.unique_trace) turned off for now.
-SETTINGS_VERSION = 13
+# 14 = both axes may run together (machine_profile.mt_parallel_verified true): MT and AT test both cables at once.
+SETTINGS_VERSION = 14
 
 LOADCELL_KGF_PER_V = 10.0      # indicator analogue output on the NI card: ~0.197 V at 1.97 kgf
 LVDT_MM_PER_V = 10.0           # LVDT output on the NI card: 10 V over 100 mm
@@ -195,7 +196,7 @@ DEFAULT_SETTINGS = {
             # "position_fallback" (target compare + in-position + ladder step timing) - select the
             # fallback only after validating it on the machine.
             "stroke_completion": "auto",          # "auto" = internal_flags if M reads work, else fallback
-            "mt_parallel_verified": False,        # SHIFT and SELECT may move together (MT)
+            "mt_parallel_verified": True,         # SHIFT and SELECT may move together (settings v14)
             "home_before_test": "if_not_referenced",   # "never" | "if_not_referenced" | "always"
             "result_hold_s": 2.0,                 # s after SHIFT before the part is logged and the console reset
             "home_on_open": True,                 # home both axes once when the Test Console connects
@@ -431,6 +432,12 @@ def migrate(loaded):
             notes.append("test.scan.unique_trace turned off for now: a traceability code may be tested again")
             scan["unique_trace"] = False
         loaded["settings_version"] = 13
+    if version < 14:
+        mp = (loaded.get("test") or {}).get("machine_profile")
+        if isinstance(mp, dict) and not mp.get("mt_parallel_verified"):
+            notes.append("machine_profile.mt_parallel_verified turned on: both cables are tested together")
+            mp["mt_parallel_verified"] = True
+        loaded["settings_version"] = 14
     if notes:
         loaded["migrated"] = notes
     return loaded

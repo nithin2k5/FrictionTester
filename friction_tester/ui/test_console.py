@@ -647,6 +647,7 @@ class TestConsolePage(tk.Frame):
     def __init__(self, master, settings, plc, loadcells, daq=None):
         super().__init__(master, bg=theme.BG)
         self.settings = settings
+        self._unload_model()                     # the operator loads a model each time
         self.plc = plc
         self.loadcells = loadcells
         self.daq = daq
@@ -1970,6 +1971,17 @@ class TestConsolePage(tk.Frame):
         self._set_status(f"Model changed to {row['MM_MODEL']}" + (f" ({model_type})" if model_type else ""),
                          theme.PASS)
         self._outline_scan_box()                  # a model is loaded: the SELECT box takes the label
+
+    def _unload_model(self):
+        """The Test Console opens with no model loaded: the last model's number, type,
+        conditions and PLC parameters are cleared (Model Change loads one)."""
+        from ..config import DEFAULT_SETTINGS
+        t = self.settings["test"]
+        for key in ("select", "shift"):
+            t[key] = {**t.get(key, {}), **copy.deepcopy(DEFAULT_SETTINGS["test"][key])}
+        for key in ("model_type", "part_number", "prn_template"):
+            t[key] = ""
+        t["model_info"], t["plc_params"] = {}, None
 
     def _show_current_model(self):
         t = self.settings["test"]
