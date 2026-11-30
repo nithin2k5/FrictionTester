@@ -256,7 +256,8 @@ CHAPTERS = [
                         "both be on the label (the model number is not checked). Case, dashes and spaces are ignored (43790-BM400 matches "
                         "P43790BM400)."),
         ("Traceability code", "The T field, e.g. 261023I1G1A0000118 (date, 4M, serial)."),
-        ("Wrong label", "The part number or ALC code on the label is not the loaded model's - the "
+        ("Wrong part", "The part number or ALC code on the label is not the loaded model's - a "
+                       "\"Wrong part\" pop-up shows what was expected and what the label holds; the "
                         "test does not start. Load the right model or scan the right cable."),
         ("Label already tested", "The traceability code was scanned for a test before (OK, NG or "
                                  "incomplete) - the test does not start. Every code is tested once."),

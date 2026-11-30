@@ -2248,7 +2248,7 @@ class TestConsolePage(tk.Frame):
         """A label was scanned (or typed + Enter) into the SELECT or SHIFT box. The test
         starts only from a label that holds the loaded model's part number and ALC code
         (label_scan.py) and whose traceability code was never tested before (TBL_SCANS)."""
-        from ..label_scan import ScanError
+        from ..label_scan import ScanError, WrongPart
         label = self.scan_entries[key].get().strip()
         if not label:
             return
@@ -2258,6 +2258,14 @@ class TestConsolePage(tk.Frame):
         else:
             expect = {"at_scan_select": "select", "at_scan_shift": "shift", "mt_scan": key}.get(self._flow)
         if expect != key or self._skip_scan():
+            if not self._skip_scan():                # a wrong part is reported even when not expected
+                try:
+                    self._parse_label(label)
+                except WrongPart as exc:
+                    self._wrong_part(key, label, exc)
+                    return
+                except ScanError:
+                    pass
             self._dispatch_scan(key, label, "")      # not expected here: the flow says why
             return
         if self._scan_busy:
@@ -2272,6 +2280,9 @@ class TestConsolePage(tk.Frame):
                 return
         try:
             parsed = self._parse_label(label)
+        except WrongPart as exc:
+            self._wrong_part(key, label, exc)
+            return
         except ScanError as exc:
             self._log_scan(key, label, "-", f"rejected: {exc}")
             messagebox.showerror("Wrong label", "The scanned label is not accepted - the test is not "
@@ -2291,6 +2302,24 @@ class TestConsolePage(tk.Frame):
         else:
             self._log_scan(key, label, parsed["trace"], "accepted (uniqueness not checked)")
             self._dispatch_scan(key, label, parsed["trace"])
+
+    def _wrong_part(self, key, label, exc):
+        """The label is not the loaded model's part: pop-up, clear the box, no test."""
+        t = self.settings["test"]
+        model = t["select"].get("model") or "-"
+        self._log_scan(key, label, "-", f"wrong part: {exc}")
+        lines = [f"WRONG PART SCANNED ({key.upper()} label).", "",
+                 f"This label is not for the loaded model {model} - the test is not started.", ""]
+        names = {"part number": "part", "ALC code": "alc"}
+        for name, expected in exc.missing:
+            found = exc.on_label.get(names.get(name, ""), "")
+            lines.append(f"{name.capitalize()}: expected {expected}" + (f", label has {found}" if found else ""))
+        lines += ["", "Scan the correct part, or load its model (Model Change)."]
+        messagebox.showerror("Wrong part", "\n".join(lines), parent=self)
+        self.scan_entries[key].delete(0, "end")
+        self._set_status(f"Wrong part scanned - not model {model}", theme.FAIL, hold=8)
+        if self._flow == "scan_both":
+            self._outline_scan_box()
 
     def _shift_scan_blocker(self):
         """Why the SHIFT label (which starts the test) cannot be taken now, or None."""

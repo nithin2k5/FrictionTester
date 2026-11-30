@@ -50,6 +50,17 @@ def test_a_label_of_another_model_is_refused():
         parse("  ", **M)
 
 
+def test_wrong_part_says_what_the_label_holds():
+    from friction_tester.label_scan import WrongPart
+    with pytest.raises(WrongPart) as err:
+        parse(lbl(part="58810K1000"), **M)
+    assert err.value.missing == [("part number", "43790-BM400")]
+    assert err.value.on_label == {"part": "58810K1000", "alc": "P367M400"}
+    with pytest.raises(WrongPart) as err:
+        parse(lbl(part="58810K1000", alc="Q1", sep=False), **M)
+    assert [n for n, _v in err.value.missing] == ["part number", "ALC code"] and err.value.on_label["part"] == ""
+
+
 def test_the_model_needs_part_number_and_alc():
     with pytest.raises(ScanError, match="no ALC code"):
         parse(LABEL, part="43790-BM400")
@@ -144,7 +155,7 @@ def _console(monkeypatch, scanned=None):
     class Page:
         for name in ("on_scan", "_dispatch_scan", "_parse_label", "_claim_scan", "_log_scan",
                      "_finish_scans", "_release_scans", "_skip_scan", "_pc_part_done",
-                     "_outline_scan_box", "_scan_box_expected", "_shift_scan_blocker", "_scans_dropped"):
+                     "_outline_scan_box", "_scan_box_expected", "_shift_scan_blocker", "_scans_dropped", "_wrong_part"):
             locals()[name] = getattr(tc.TestConsolePage, name)
 
         def __init__(self):
@@ -198,7 +209,9 @@ def test_console_both_labels_are_scanned_unique_and_matching(monkeypatch):
     page.scan("shift", lbl(H1))                                      # SELECT comes first
     assert page.ctl.sent == [("scan", "shift", lbl(H1), "")] and H1 not in taken
     page.scan("select", lbl(S1, part="58810K1000", alc="X1"))        # another model's label
-    assert errors == ["Wrong label"] and len(page.ctl.sent) == 1 and page.scan_entries["select"].get() == ""
+    assert errors == ["Wrong part"] and len(page.ctl.sent) == 1 and page.scan_entries["select"].get() == ""
+    page.scan("shift", lbl(H1, part="58810K1000"))                   # wrong part, even in the wrong box
+    assert errors == ["Wrong part", "Wrong part"] and len(page.ctl.sent) == 1
     page.scan("select", lbl(OLD))                                    # tested before
     assert errors[-1] == "Label already tested" and len(page.ctl.sent) == 1
     page.scan("select", lbl(S1))

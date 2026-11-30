@@ -30,6 +30,15 @@ class ScanError(ValueError):
     pass
 
 
+class WrongPart(ScanError):
+    """The label does not hold the loaded model's part number / ALC code."""
+
+    def __init__(self, message, missing, on_label):
+        super().__init__(message)
+        self.missing = missing        # [(name, expected value)] not found on the label
+        self.on_label = on_label      # {"part": ..., "alc": ...} read from the P / S fields ("" = unknown)
+
+
 def _norm(text):
     return re.sub(r"[^0-9A-Z]", "", (text or "").upper())
 
@@ -46,6 +55,14 @@ def fields(label):
     if parts and parts[0] == "06":
         parts = parts[1:]
     return parts
+
+
+def label_field(label, ident):
+    """A data field's value by its identifier (P part number, S ALC code, ...), or ""."""
+    for f in fields(label):
+        if f[:1].upper() == ident.upper() and len(f) > 1:
+            return f[1:].strip()
+    return ""
 
 
 def trace_code(label):
@@ -73,9 +90,11 @@ def parse(label, alc="", part=""):
         raise ScanError(f"the loaded model has no {' / '.join(missing)} to check the label against "
                         "(Model Settings)")
     text = _norm(label)
-    wrong = [f"{n} {v}" for n, v in checks if _norm(v) not in text]
-    if wrong:
-        raise ScanError("the label does not hold the loaded model's " + " and ".join(wrong))
+    missing = [(n, v) for n, v in checks if _norm(v) not in text]
+    if missing:
+        raise WrongPart("the label does not hold the loaded model's "
+                        + " and ".join(f"{n} {v}" for n, v in missing), missing,
+                        {"part": label_field(label, "P"), "alc": label_field(label, "S")})
     trace = trace_code(label)
     if not trace:
         raise ScanError("no traceability code (T field) on the label")
