@@ -220,6 +220,24 @@ through `ctypes`, no extra package).
 - Printing runs on a worker thread. A failure (printer missing or offline, file not found) or a model
   without a template is shown in the status line; each print is logged as `LABEL` in the event log.
 
+### Production count and batch label (per part number)
+
+`friction_tester/production.py`, tables `TBL_PART_PRODUCTION` (target, count, batch number per part
+number) and `TBL_PRODUCTION_PASSES` (every counted part id, so a part counts once).
+
+- **Model Change** loads the part number's target and count from the database (the model number when
+  the part number is blank). A part number without a target asks for one; the **Target** box changes
+  it (saved per part number). The progress bar shows `part · count / target · batch N`.
+- Every **OK** part that is saved adds one to its part number's count, written to the database at once.
+  NG / INCOMPLETE / ABORTED parts do not count. Other part numbers keep their counts.
+- When the count reaches the target, **one batch label** is printed with `test.batch_prn_template`
+  (default `batch_label.prn` in `prn_templates/`, same printer and printing code). Only after it
+  printed is the count lowered by the target (normally to 0) and the batch number raised. A failed
+  print keeps the count and is tried again on the next PASS, a target change or the next Model Change.
+  Extra placeholders: `{BATCH_QTY}` `{BATCH_NO}` `{BATCH_COUNT}` `{TARGET}`. Logged as `BATCH`.
+- PASSes that cannot be written (database down) wait in `test.production_pending` and are retried.
+- The per-part labels are unchanged (they still print after every OK part).
+
 ## Admin
 
 Opening **Admin**, **Model Settings** or **COM Setting** shows a sign-in screen first (every time;

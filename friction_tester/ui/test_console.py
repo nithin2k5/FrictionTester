@@ -671,6 +671,11 @@ class TestConsolePage(tk.Frame):
         self._claims = {}            # cable ("select" / "shift" / "both") -> traceability code in TBL_SCANS
         self._scanned = {}           # scan_both: cable -> accepted traceability code of this part
         self._arm_sent = False       # PC interface: the last ("arm", info) sent to the controller
+        # Part-wise production (friction_tester/production.py): the loaded part number's
+        # {"part", "target", "count", "batch_no"} from TBL_PART_PRODUCTION; None = not loaded.
+        self.prod = None
+        self._prod_loading = False
+        self._batch_busy = set()     # part numbers whose batch label is being printed
         self._scan_busy = False      # a label's traceability code is being checked
         self._flow = "idle"
         self._pending = set()            # cables whose test is still running
@@ -955,6 +960,8 @@ class TestConsolePage(tk.Frame):
                 rec = sev[1]
                 if rec.get("counted"):
                     self._count_part(rec)
+                    if rec.get("verdict") == "OK":
+                        self._production_pass(rec)
                 self.pc_log.log("SAVED", rec["part_id"], verdict=rec["verdict"], counted=rec.get("counted"))
                 if rec["verdict"] in ("OK", "NG"):
                     self._prepare_next_part(rec)
@@ -977,6 +984,10 @@ class TestConsolePage(tk.Frame):
             return "load a model (Model Change)"
         if mtype not in ("MT", "AT"):
             return f"model {model} has no Type - set MT or AT in Model Settings"
+        if self.pc and getattr(self, "_prod_loading", False):
+            return "loading the part number's production count"
+        if self.pc and getattr(self, "prod", None) is None:
+            return "the part number's production count is not loaded (database) - Model Change again"
         if self.counters.get("target", 0) <= 0:
             return "set the production target"
         return None
@@ -1298,6 +1309,164 @@ class TestConsolePage(tk.Frame):
                 self._set_status(f"{what} - {self._label_error}", theme.FAIL, 15)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    # ---- part-wise production count and batch label (friction_tester/production.py)
+    def _run_db(self, work, done):
+        """work() on a worker thread, then done(result, error) on the UI thread."""
+        def worker():
+            try:
+                res, err = work(), None
+            except Exception as exc:
+                res, err = None, exc
+            if self._alive:
+                self.after(0, lambda: done(res, err))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_prod(self, row):
+        """Show a part number's production row if it is the loaded one."""
+        from .. import production
+        if row is None or self.prod is None or row["part"] != self.prod["part"]:
+            return
+        self.prod = row
+        self.counters["target"] = row["target"]
+        self.target.delete(0, "end")
+        if row["target"]:
+            self.target.insert(0, str(row["target"]))
+        self._draw_progress()
+        if production.batch_due(row):
+            self._print_batch(row)
+
+    def _load_production(self):
+        """Model Change: the part number's target and count from the database; a new part
+        number asks for its target."""
+        if not self.pc:
+            return
+        from .. import db, production
+        part = production.part_key(self.settings["test"])
+        self.prod, self._prod_loading = None, True
+        self.counters["target"] = 0
+        self._draw_progress()
+
+        def done(row, err):
+            if production.part_key(self.settings["test"]) != part:
+                return                           # another model was loaded meanwhile
+            self._prod_loading = False
+            if err is not None:
+                self._set_status(f"Production count of {part} not loaded ({err}) - check the database, "
+                                 "then Model Change again", theme.FAIL, 15)
+                return
+            self.prod = row or {"part": part, "target": 0, "count": 0, "batch_no": 0}
+            self._set_prod(self.prod)
+            if row is None or row["target"] <= 0:
+                self._ask_production_target(part)
+            self._retry_production_pending()
+
+        def work():
+            db.init_database()
+            return db.get_production(part)
+
+        self._run_db(work, done)
+
+    def _ask_production_target(self, part):
+        from tkinter import simpledialog
+        value = simpledialog.askinteger("Production target",
+                                        f"Part number {part} has no production target yet.\n\n"
+                                        "Enter the target quantity (a batch label prints when it is reached):",
+                                        parent=self, minvalue=1)
+        if value:
+            self._save_production_target(part, value)
+        else:
+            self._set_status(f"No target for {part}: type it in the Target box and press Enter", theme.FAIL, 10)
+            self.target.focus_set()
+
+    def _save_production_target(self, part, value):
+        from .. import db
+
+        def done(row, err):
+            if err is not None:
+                self._set_status(f"Target of {part} NOT saved ({err})", theme.FAIL, 15)
+                return
+            self._set_status(f"Target of {part} set: {row['target']} (count {row['count']})", theme.PASS, 5)
+            self._set_prod(row)
+
+        self._run_db(lambda: db.set_production_target(part, value), done)
+
+    def _production_pass(self, record):
+        """A saved OK part: +1 for its part number (in the database, once per part id)."""
+        from .. import production
+        part = production.part_key(record)
+        if not part:
+            return
+        pending = self.settings["test"].setdefault("production_pending", [])
+        if [part, record["part_id"]] not in pending:
+            pending.append([part, record["part_id"]])
+            save_settings(self.settings)
+        self._retry_production_pending()
+
+    def _retry_production_pending(self):
+        """Write the waiting PASSes (oldest first); each leaves the list once the database
+        confirmed it. Retried on the next PASS / model load and every 30 s."""
+        from .. import db, production
+        pending = self.settings["test"].get("production_pending") or []
+        if not pending or getattr(self, "_prod_writing", False):
+            return
+        self._prod_writing = True
+        part, uid = pending[0]
+
+        def done(row, err):
+            self._prod_writing = False
+            if err is not None:
+                self._set_status(f"Production count of {part} NOT saved ({err}) - retrying", theme.FAIL, 10)
+                self.after(30000, lambda: self._retry_production_pending() if self._alive else None)
+                return
+            if [part, uid] in self.settings["test"]["production_pending"]:
+                self.settings["test"]["production_pending"].remove([part, uid])
+                save_settings(self.settings)
+            log = getattr(self, "pc_log", None)
+            if log is not None:
+                log.log("COUNT", part, part_id=uid, count=f"{row['count']}/{row['target']}",
+                        batch=row["batch_no"] + 1)
+            if self.prod is not None and self.prod["part"] == part:
+                self._set_prod(row)
+            elif production.batch_due(row):
+                self._print_batch(row)          # a part number that is not loaded any more
+            self._retry_production_pending()
+
+        self._run_db(lambda: production.record_pass(db, part, uid), done)
+
+    def _print_batch(self, row):
+        """The part number reached its target: print one batch label (batch PRN template),
+        then lower its count by the target. A failed print keeps the count."""
+        from .. import db, label_printer, production
+        part = row["part"]
+        if part in self._batch_busy:
+            return                               # this batch's label is being printed
+        t = self.settings["test"]
+        template = (t.get("batch_prn_template") or "").strip()
+        printer = (t.get("printer_name") or "").strip() or label_printer.DEFAULT_PRINTER
+        info = dict(t.get("model_info") or {}) if production.part_key(t) == part else {}
+        record = {"model": info.get("MM_MODEL", ""), "type": info.get("MM_TYPE", ""), "part_number": part,
+                  "verdict": "OK", "cable": "BATCH"}
+        self._batch_busy.add(part)
+
+        def print_it(r):
+            label_printer.print_label(template, record, info, printer, extra=production.batch_fields(r))
+
+        def done(new, err):
+            self._batch_busy.discard(part)
+            log = getattr(self, "pc_log", None)
+            if log is not None:
+                log.log("BATCH", part, batch=row["batch_no"] + 1, qty=row["target"], printer=printer,
+                        template=template or "-", result="printed" if err is None else f"failed: {err}")
+            if err is not None:
+                self._set_status(f"Batch label for {part} NOT printed ({err}) - count kept at "
+                                 f"{row['count']}/{row['target']}, tried again on the next PASS", theme.FAIL, 20)
+                return
+            self._set_status(f"Batch {row['batch_no'] + 1} of {part} complete ({row['target']} PASS) - "
+                             "batch label printed, count reset", theme.PASS, 10)
+            self._set_prod(new)
+
+        self._run_db(lambda: production.finish_batch(db, row, print_it), done)
 
     def _count_part(self, record):
         """Production and OK/NG counters for one finished part."""
@@ -1657,8 +1826,13 @@ class TestConsolePage(tk.Frame):
         cv.delete("all")
         w = cv.winfo_width()
         target, done = self.counters.get("target", 0), self.counters.get("complete", 0)
-        self.progress_lbl.config(text=f"{done} / {target}  ·  {min(100, round(100 * done / target))} %"
-                                 if target > 0 else "no target")
+        prod = getattr(self, "prod", None)
+        if prod is not None:                      # the loaded part number's PASS count in this batch
+            target, done = prod["target"], prod["count"]
+        text = f"{done} / {target}  ·  {min(100, round(100 * done / target))} %" if target > 0 else "no target"
+        if prod is not None:
+            text = f"{prod['part']}  ·  {text}  ·  batch {prod['batch_no'] + 1}"
+        self.progress_lbl.config(text=text)
         if w <= 1 or target <= 0:
             return
         frac = min(done / target, 1.0)
@@ -1971,6 +2145,7 @@ class TestConsolePage(tk.Frame):
         self._set_status(f"Model changed to {row['MM_MODEL']}" + (f" ({model_type})" if model_type else ""),
                          theme.PASS)
         self._outline_scan_box()                  # a model is loaded: the SELECT box takes the label
+        self._load_production()
 
     def _unload_model(self):
         """The Test Console opens with no model loaded: the last model's number, type,
@@ -1982,6 +2157,7 @@ class TestConsolePage(tk.Frame):
         for key in ("model_type", "part_number", "prn_template"):
             t[key] = ""
         t["model_info"], t["plc_params"] = {}, None
+        t.setdefault("counters", {})["target"] = 0  # the loaded part number's target comes from the database
 
     def _show_current_model(self):
         t = self.settings["test"]
@@ -2176,6 +2352,8 @@ class TestConsolePage(tk.Frame):
         if value <= 0:
             self._set_status("Target must be a whole number above 0", theme.FAIL, hold=5)
             return "break"
+        if self.pc and self.prod is not None:
+            self._save_production_target(self.prod["part"], value)
         self.counters["target"] = value
         self._save_counters()
         self._set_status(f"Target set: {value}", theme.PASS, hold=4)

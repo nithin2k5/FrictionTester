@@ -216,6 +216,8 @@ def init_database():
         cur.execute(ADMIN_SCHEMA)
         cur.execute(LOGIN_HISTORY_SCHEMA)
         cur.execute(SCANS_SCHEMA)
+        cur.execute(PRODUCTION_SCHEMA)
+        cur.execute(PRODUCTION_PASSES_SCHEMA)
 
 
 # ------------------------------------------------------------- test results
@@ -482,6 +484,90 @@ def list_scans(limit=500):
     with cursor(dictionary=True) as cur:
         cur.execute(f"SELECT * FROM {SCANS_TABLE} ORDER BY ID DESC LIMIT %s", (int(limit),))
         return cur.fetchall()
+
+
+# ------------------------------------------------------------- production count
+# Part-wise production (friction_tester/production.py): one row per part number with its
+# target, its PASS count in the current batch and the number of batches completed.
+# TBL_PRODUCTION_PASSES holds the part id of every counted part, so a part is counted once.
+PRODUCTION_TABLE = "TBL_PART_PRODUCTION"
+PRODUCTION_PASSES_TABLE = "TBL_PRODUCTION_PASSES"
+
+PRODUCTION_SCHEMA = f"""
+    CREATE TABLE IF NOT EXISTS {PRODUCTION_TABLE} (
+        PP_PART_NUMBER VARCHAR(191) NOT NULL PRIMARY KEY,
+        PP_TARGET INT NOT NULL DEFAULT 0,
+        PP_COUNT INT NOT NULL DEFAULT 0,
+        PP_BATCH_NO INT NOT NULL DEFAULT 0,
+        PP_LAST_BATCH DATETIME NULL,
+        PP_UPDATED TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )
+"""
+
+PRODUCTION_PASSES_SCHEMA = f"""
+    CREATE TABLE IF NOT EXISTS {PRODUCTION_PASSES_TABLE} (
+        PE_PART_UID VARCHAR(64) NOT NULL PRIMARY KEY,
+        PE_PART_NUMBER VARCHAR(191) NOT NULL,
+        PE_BATCH_NO INT NOT NULL,
+        PE_TIME DATETIME NOT NULL,
+        KEY idx_pe_part (PE_PART_NUMBER)
+    )
+"""
+
+
+def _production_row(row):
+    if not row:
+        return None
+    return {"part": row["PP_PART_NUMBER"], "target": int(row["PP_TARGET"] or 0),
+            "count": int(row["PP_COUNT"] or 0), "batch_no": int(row["PP_BATCH_NO"] or 0)}
+
+
+def _select_production(cur, part):
+    cur.execute(f"SELECT * FROM {PRODUCTION_TABLE} WHERE PP_PART_NUMBER = %s", (part,))
+    return _production_row(cur.fetchone())
+
+
+def get_production(part):
+    """{"part", "target", "count", "batch_no"} of a part number, or None if it has none yet."""
+    with cursor(dictionary=True) as cur:
+        return _select_production(cur, part)
+
+
+def set_production_target(part, target):
+    """Set a part number's target (its count is kept). Returns its row."""
+    with cursor(commit=True, dictionary=True) as cur:
+        cur.execute(f"INSERT INTO {PRODUCTION_TABLE} (PP_PART_NUMBER, PP_TARGET) VALUES (%s, %s) "
+                    f"ON DUPLICATE KEY UPDATE PP_TARGET = VALUES(PP_TARGET)", (part, int(target)))
+        return _select_production(cur, part)
+
+
+def add_production_pass(part, part_uid):
+    """Count one OK part for a part number: +1 only if part_uid was not counted before
+    (one transaction). Returns the part number's row."""
+    import datetime
+    with cursor(commit=True, dictionary=True) as cur:
+        cur.execute(f"INSERT INTO {PRODUCTION_TABLE} (PP_PART_NUMBER) VALUES (%s) "
+                    f"ON DUPLICATE KEY UPDATE PP_PART_NUMBER = PP_PART_NUMBER", (part,))
+        row = _select_production(cur, part)
+        cur.execute(f"INSERT IGNORE INTO {PRODUCTION_PASSES_TABLE} (PE_PART_UID, PE_PART_NUMBER, PE_BATCH_NO, "
+                    f"PE_TIME) VALUES (%s, %s, %s, %s)", (part_uid, part, row["batch_no"] + 1,
+                                                        datetime.datetime.now()))
+        if cur.rowcount == 1:
+            cur.execute(f"UPDATE {PRODUCTION_TABLE} SET PP_COUNT = PP_COUNT + 1 WHERE PP_PART_NUMBER = %s",
+                        (part,))
+        return _select_production(cur, part)
+
+
+def complete_batch(part, target, batch_no):
+    """The batch label of batch batch_no + 1 printed: lower the count by the target and
+    raise the batch number - only if that batch was not completed already. Returns the row."""
+    import datetime
+    with cursor(commit=True, dictionary=True) as cur:
+        cur.execute(f"UPDATE {PRODUCTION_TABLE} SET PP_COUNT = GREATEST(PP_COUNT - %s, 0), "
+                    f"PP_BATCH_NO = PP_BATCH_NO + 1, PP_LAST_BATCH = %s "
+                    f"WHERE PP_PART_NUMBER = %s AND PP_BATCH_NO = %s",
+                    (int(target), datetime.datetime.now(), part, int(batch_no)))
+        return _select_production(cur, part)
 
 
 def _migrate_results(cur):

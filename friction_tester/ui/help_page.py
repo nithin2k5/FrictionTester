@@ -271,6 +271,20 @@ CHAPTERS = [
           "Without the database a label cannot be checked, so the test does not start."),
 ]),
 
+("Production Count and Batch Label", [
+    ("p", "Every part number has its own production target and PASS count, kept in the database - "
+          "switching part numbers or restarting the application keeps them."),
+    ("kv", [
+        ("Model Change", "Loads the part number's target and count. A new part number asks for its "
+                         "target; the Target box changes it."),
+        ("Count", "+1 for every OK part once it is saved. NG and INCMP parts do not count."),
+        ("Batch label", "When the count reaches the target, one batch label prints (batch PRN "
+                        "template, settings test.batch_prn_template) and that part number's count "
+                        "starts again from 0. If the label does not print, the count is kept and it "
+                        "is tried again on the next OK part."),
+    ]),
+]),
+
 ("Label Printing", [
     ("p", "Labels print only when the whole part is OK - if either cable fails, no label prints. "
           "AT: once SHIFT is done, two labels (SELECT, then SHIFT, each with its own traceability "

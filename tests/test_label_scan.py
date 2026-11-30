@@ -170,6 +170,7 @@ def _console(monkeypatch, scanned=None):
             self._flow, self.pc, self.shared = "scan_both", True, False
             self.ctl, self.status, self.printed = _Ctl(), [], []
             self.counters = {"target": 0}
+            self.prod = {"part": "43790-BM400", "target": 0, "count": 0, "batch_no": 0}
 
         def after(self, _ms, fn):
             fn()

@@ -101,6 +101,10 @@ DEFAULT_SETTINGS = {
         # as a RAW job on this Windows printer. Blank template = no label.
         "printer_name": "FTM_PRINTER",
         "prn_template": "",        # PRN Template of the loaded model (set by Model Change)
+        # Batch label (friction_tester/production.py): printed once a part number's PASS count
+        # reaches its target (TBL_PART_PRODUCTION). A file in prn_templates/ or a full path.
+        "batch_prn_template": "batch_label.prn",
+        "production_pending": [],  # [part number, part id] PASSes not yet written to the database
         "model_info": {},          # customer / ALC code of the loaded model, for the label fields
         # How the Test Console talks to the PLC.
         #   "kd":           client's updated reference "plc kd.pdf" (NLF, X axis):
