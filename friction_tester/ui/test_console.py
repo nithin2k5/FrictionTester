@@ -75,6 +75,27 @@ _ui = channel("UI")
 _status = channel("STATUS")
 
 
+class _ScanEntry(tk.Entry):
+    """A scan box: disabled unless the flow waits for its label, yet the program can still
+    fill and clear it (Tk ignores insert / delete on a disabled entry)."""
+
+    def _edit(self, fn, *args):
+        state = self.cget("state")
+        if state != "normal":
+            tk.Entry.config(self, state="normal")
+        try:
+            return fn(*args)
+        finally:
+            if state != "normal":
+                tk.Entry.config(self, state=state)
+
+    def insert(self, *args):
+        return self._edit(super().insert, *args)
+
+    def delete(self, *args):
+        return self._edit(super().delete, *args)
+
+
 class _FitLabel(tk.Label):
     """A bold label whose text is drawn as large as fits its box (up to LARGEST pt),
     refitted when the box is resized or the text changes - so OK / NG fill the
@@ -912,6 +933,10 @@ class TestConsolePage(tk.Frame):
                 self._pc_part_done(ev[1])
             elif kind == "scans_dropped":
                 self._scans_dropped()
+            elif kind == "arm_block":
+                self._arm_block = ev[1]
+                if ev[1]:
+                    self._set_status(f"Not ready for labels: {ev[1]}", theme.FAIL, 10)
             elif kind == "open_home":
                 if ev[1] == "start":
                     self._show_homing_popup(ev[2])
@@ -941,14 +966,32 @@ class TestConsolePage(tk.Frame):
         self._pc_update_arm()
         self.after(100, self._drain_pc)
 
+    def _console_not_ready(self):
+        """Why the console cannot take labels (its own side), or None."""
+        t = self.settings["test"]
+        model, mtype = t["select"].get("model"), t.get("model_type", "")
+        if self._skip_scan():
+            return "skip_scan is on - press RUN (no labels)"
+        if not model:
+            return "load a model (Model Change)"
+        if mtype not in ("MT", "AT"):
+            return f"model {model} has no Type - set MT or AT in Model Settings"
+        if self.counters.get("target", 0) <= 0:
+            return "set the production target"
+        return None
+
+    def _not_ready_reason(self):
+        """Why the console is not waiting for a SELECT label, or None."""
+        return self._console_not_ready() or getattr(self, "_arm_block", None)
+
     def _pc_arm_info(self):
         """What the controller arms with (model, type, part number), or None while the
         console is not ready for a part: no model / Type, no target, or skip_scan."""
-        t = self.settings["test"]
-        model, mtype = t["select"].get("model"), t.get("model_type", "")
-        if self._skip_scan() or not model or mtype not in ("MT", "AT") or self.counters.get("target", 0) <= 0:
+        if self._console_not_ready():
             return None
-        return {"model": model, "type": mtype, "part_number": t.get("part_number", "")}
+        t = self.settings["test"]
+        return {"model": t["select"].get("model"), "type": t.get("model_type", ""),
+                "part_number": t.get("part_number", "")}
 
     def _pc_update_arm(self):
         """Auto-arm: once the console is ready (and the axes are home), the controller waits
@@ -957,6 +1000,15 @@ class TestConsolePage(tk.Frame):
         if info != self._arm_sent:
             self._arm_sent = info
             self.ctl.submit("arm", info)
+        if self._flow == "idle":
+            self._show_idle_reason()
+
+    def _show_idle_reason(self):
+        """Idle: the flow strip says what the console waits for before the SELECT label."""
+        why = self._not_ready_reason() if self.pc else None
+        text = f"Not ready: {why}" if why else self.FLOW_TEXT["idle"][0]
+        if self.flow_lbl.cget("text") != text:
+            self.flow_lbl.config(text=text, fg=theme.FAIL if why else theme.MUTED)
 
     def _scans_dropped(self):
         """The controller dropped this part's labels (STOP, or the test could not start):
@@ -1546,9 +1598,10 @@ class TestConsolePage(tk.Frame):
         for r, (key, label) in enumerate((("select", "SELECT"), ("shift", "SHIFT"))):
             tk.Label(body, text=label, bg=self.CARD, fg=theme.MUTED, font=_font(8, True), width=7,
                      anchor="w").grid(row=r, column=0, sticky="w", pady=1)
-            e = tk.Entry(body, bg=self.TILE, fg=T.L_TEXT, insertbackground=T.L_TEXT, font=_font(10),
-                         relief="flat", bd=0, highlightthickness=1, highlightbackground=T.L_BORDER_2,
-                         highlightcolor=theme.UPDATE)
+            e = _ScanEntry(body, bg=self.TILE, fg=T.L_TEXT, insertbackground=T.L_TEXT, font=_font(10),
+                           relief="flat", bd=0, highlightthickness=1, highlightbackground=T.L_BORDER_2,
+                           highlightcolor=theme.UPDATE, disabledbackground=T.L_BORDER_2,
+                           disabledforeground=T.L_TEXT, state="disabled")
             e.grid(row=r, column=1, sticky="ew", pady=1, ipady=1)
             # A barcode scanner types the label and ends with Enter.
             e.bind("<Return>", lambda _e, k=key: self.on_scan(k))
@@ -2085,8 +2138,11 @@ class TestConsolePage(tk.Frame):
         if self._skip_scan():
             expect = None
         for key, e in self.scan_entries.items():
+            # Only the box the flow waits for takes a scan: SHIFT stays disabled until the SELECT
+            # label is verified, SELECT once its label is in.
             e.config(highlightbackground=theme.TITLE_FG if key == expect else T.L_BORDER_2,
-                     highlightthickness=2 if key == expect else 1)
+                     highlightthickness=2 if key == expect else 1,
+                     state="normal" if key == expect else "disabled")
         if expect:
             self.scan_entries[expect].focus_set()
 
@@ -2240,7 +2296,8 @@ class TestConsolePage(tk.Frame):
     def _scan_control_char(event):
         """Keep a label's GS / RS / EOT separator in the scan box (label_scan.fields)."""
         if event.char in ("\x1d", "\x1e", "\x04"):
-            event.widget.insert("insert", event.char)
+            if event.widget.cget("state") == "normal":
+                event.widget.insert("insert", event.char)
             return "break"
         return None
 
@@ -2249,7 +2306,19 @@ class TestConsolePage(tk.Frame):
         starts only from a label that holds the loaded model's part number and ALC code
         (label_scan.py) and whose traceability code was never tested before (TBL_SCANS)."""
         from ..label_scan import ScanError, WrongPart
-        label = self.scan_entries[key].get().strip()
+        entry = self.scan_entries[key]
+        label = entry.get().strip()
+        if hasattr(entry, "cget") and entry.cget("state") == "disabled":
+            want = self._scan_box_expected() if self._flow == "scan_both" else None
+            if want:
+                why = f"scan the {want.upper()} label first"
+            elif self._flow == "idle":
+                why = self._not_ready_reason() or "press RUN"
+            else:
+                why = "a test is running" if "run" in self._flow else "this box is not taking a label now"
+            _ui.info(f"scan {key.upper()} ignored (box disabled): {why}")
+            self._set_status(f"{key.upper()} box is not taking a label: {why}", theme.FAIL, hold=8)
+            return
         if not label:
             return
         _ui.info(f"scan {key.upper()}: {label!r}")

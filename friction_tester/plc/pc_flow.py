@@ -1110,7 +1110,10 @@ class PcController:
             if why != self._arm_blocked:
                 self._arm_blocked = why
                 self.log.log("ARM", f"waiting: {why}")
+                self._emit("arm_block", why)
             return why
+        if self._arm_blocked:
+            self._emit("arm_block", None)
         self._arm_blocked = None
         self.scans = {}
         self._set_flow("scan_both")
