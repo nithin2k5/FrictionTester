@@ -50,7 +50,7 @@ references, handshakes, commissioning settings and the unresolved machine items:
 **Nothing is written to the PLC** until `test.machine_profile.mapping.verified`, `live_writes_enabled`
 and `command_owner_confirmed` are all true. PULL/PUSH completion needs native M reads
 (`internal_bits_enabled`) unless `stroke_completion = "position_fallback"` is chosen after validation;
-MT needs `mt_parallel_verified`; results stay INCOMPLETE until `measurement.judge`, `force_sign` and
+testing (MT and AT: both cables together) needs `mt_parallel_verified`; results stay INCOMPLETE until `measurement.judge`, `force_sign` and
 `limit_bounds` are set. Until then the Test Console monitors and explains what is missing.
 
 - **Machine test**: on the machine PC run `python tools/enable_machine_test.py` (backs up
@@ -58,8 +58,7 @@ MT needs `mt_parallel_verified`; results stay INCOMPLETE until `measurement.judg
   reset stay off). `--show` prints the values, `--disable` turns writes off again.
 - **Cable routine**: fixture checks (configurable) → home if not referenced → measurement-start
   positioning → PULL / PUSH with force acquisition → evaluation.
-- **AT**: RUN → SELECT label → SELECT routine → SHIFT label → SHIFT routine → one part. **MT**: one label →
-  both routines together → one part.
+- **MT and AT**: RUN → SELECT label + SHIFT label (either order) → both routines together → one part.
 - **Model parameters**: Model Settings → *PLC Parameters*; sent when both axes are idle, confirmed by
   readback, frozen for the active part.
 - **STOP** cancels the application sequence and clears its requests; the screen says *machine stop NOT
@@ -136,7 +135,7 @@ cable is NG (CH2 unused); `TR_DETAIL` holds the judgement, problems and sample c
 | `TR_STAGE`, `TR_LABEL`, `TR_STAGE_RESULT` | the cycle, the label scanned for it, the PLC's overall verdict for that cycle |
 | `TR_CH1_FWD_1..3`, `TR_CH1_RET_1..3`, `TR_CH2_…` | PLC stored samples at positions 1–3, raw counts |
 | `TR_CH1_FINAL`, `TR_CH2_FINAL`, `TR_CH1_LIMIT_NG`, `TR_CH2_LIMIT_NG` | PLC final values (D01250 / D01253) and channel limit flags |
-| `TR_LOT_VALUE` | the part's lot: its first scanned label (SELECT label, or the MT label) |
+| `TR_LOT_VALUE` | the part's lot: its SELECT label |
 | `TR_LOT_RESULT` | the part's result: OK only if every cycle of the part is OK |
 | `TR_SOURCE`, `TR_DETAIL` | where the result came from (PLC / PLC shared cycle); full JSON (extra windows, limits, PLC counters, evidence) |
 
@@ -161,16 +160,16 @@ must contain the loaded part number (spaces and hyphens ignored); a label for an
 Load a model with **Model Change** (its Type, MT or AT, comes from Model Settings), then press
 **RUN**. The Scan Result strip shows the current step and the box to scan into is outlined.
 
-- **AT** — scan the **SELECT** label → SELECT CABLE test → scan the **SHIFT** label → SHIFT CABLE
-  test → part complete.
-- **MT** — scan **one** label → SELECT and SHIFT CABLE tests run **at the same time** → part
-  complete when both finish (the label is recorded in both boxes).
+- **MT and AT** — scan the **SELECT** label and the **SHIFT** label (either order; each cable has its
+  own label) → SELECT and SHIFT CABLE tests start **at the same time** → part complete when both
+  finish. Nothing moves until both labels are accepted.
+- PC interface mode only; the shared-cycle / kd modes (PLC runs the cycle) keep AT one cable at a time.
 
 A label (ISO 15434 2D code: `[)>` `06`, `V` supplier, `P` part number, `S` ALC code, `T`
 traceability code, `C` values) is accepted only if it holds the loaded model's **part number and ALC
 code** (case, dashes and spaces ignored) and its **traceability code** (the `T` field) was never tested before (`TBL_SCANS`; refused
 whatever the earlier result was). Labels print only when both cables are OK: AT prints two (SELECT,
-SHIFT - each cable has its own label and code) after the SHIFT test; MT one label for both cables.
+SHIFT), MT one label for the part.
 
 Bench use only: `test.skip_scan = true` starts tests from RUN with no label (MT: RUN → both; AT:
 RUN → SELECT, RUN again → SHIFT); results are saved with an empty label.

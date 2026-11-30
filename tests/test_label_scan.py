@@ -99,6 +99,12 @@ class _Entry:
     def insert(self, _i, text):
         self.text = text
 
+    def config(self, **_k):
+        pass
+
+    def focus_set(self):
+        pass
+
 
 class _Ctl:
     def __init__(self):
@@ -137,7 +143,8 @@ def _console(monkeypatch, scanned=None):
 
     class Page:
         for name in ("on_scan", "_dispatch_scan", "_parse_label", "_claim_scan", "_log_scan",
-                     "_finish_scans", "_release_scans", "_skip_scan", "_pc_part_done"):
+                     "_finish_scans", "_release_scans", "_skip_scan", "_pc_part_done",
+                     "_outline_scan_box", "_scan_box_expected"):
             locals()[name] = getattr(tc.TestConsolePage, name)
 
         def __init__(self):
@@ -146,8 +153,8 @@ def _console(monkeypatch, scanned=None):
                                       "model_info": {"MM_ALC_CODE": "P367M400"}, "skip_scan": False,
                                       "scan": {"unique_trace": True}}}
             self.scan_entries = {"select": _Entry(), "shift": _Entry()}
-            self._claims, self._scan_busy, self._alive = {}, False, True
-            self._flow, self.pc, self.shared = "at_scan_select", True, False
+            self._claims, self._scanned, self._scan_busy, self._alive = {}, {}, False, True
+            self._flow, self.pc, self.shared = "scan_both", True, False
             self.ctl, self.status, self.printed = _Ctl(), [], []
 
         def after(self, _ms, fn):
@@ -172,24 +179,29 @@ def _console(monkeypatch, scanned=None):
     return page, taken, errors
 
 
-def test_console_at_scans_start_only_unique_matching_labels_and_print_per_cable(monkeypatch):
-    page, taken, errors = _console(monkeypatch, scanned={"261023I1G1A0000001": "OK"})
-    page.scan("select", lbl("261023I1G1A0000002", part="58810K1000", alc="X1"))                                  # another model's label
+def test_console_both_labels_are_scanned_unique_and_matching(monkeypatch):
+    """AT and MT: SELECT and SHIFT labels (each its own code), then the part runs."""
+    S1, H1, OLD = "261023I1G1A0000002", "261023I1G1A0000003", "261023I1G1A0000001"
+    page, taken, errors = _console(monkeypatch, scanned={OLD: "OK"})
+    page.scan("select", lbl(S1, part="58810K1000", alc="X1"))        # another model's label
     assert errors == ["Wrong label"] and not page.ctl.sent and page.scan_entries["select"].get() == ""
-    page.scan("select", lbl("261023I1G1A0000001"))                               # tested before
+    page.scan("select", lbl(OLD))                                    # tested before
     assert errors[-1] == "Label already tested" and not page.ctl.sent
-    page.scan("select", lbl("261023I1G1A0000002"))
-    assert page.ctl.sent == [("scan", "select", lbl("261023I1G1A0000002"), "261023I1G1A0000002")] and taken["261023I1G1A0000002"] == "TESTING"
-    page._flow = "at_scan_shift"
-    page.scan("shift", lbl("261023I1G1A0000002"))                                 # SELECT's code again for SHIFT
-    assert errors[-1] == "Label already tested" and len(page.ctl.sent) == 1
-    page.scan("shift", lbl("261023I1G1A0000003", sep=False))
-    assert page.ctl.sent[-1] == ("scan", "shift", lbl("261023I1G1A0000003", sep=False), "261023I1G1A0000003")
-    page._flow = "idle"
+    page.scan("select", lbl(S1))
+    assert page.ctl.sent == [("scan", "select", lbl(S1), S1)] and taken[S1] == "TESTING"
+    assert page._scan_box_expected() == "shift" and page.scan_entries["shift"].get() == ""
+    page.scan("select", lbl(H1))                                     # SELECT box already done
+    assert page.ctl.sent[-1] == ("scan", "select", lbl(H1), "") and H1 not in taken
+    page.scan("shift", lbl(S1))                                      # the SELECT cable's label again
+    assert errors[-1] == "Wrong label" and len(page.ctl.sent) == 2
+    page.scan("shift", lbl(H1, sep=False))
+    assert page.ctl.sent[-1] == ("scan", "shift", lbl(H1, sep=False), H1)
+    assert page._scan_box_expected() is None
+    page._flow = "run_both"
     page._pc_part_done({"part_id": "P1", "type": "AT", "model": "58810-K1000", "verdict": "NG",
-                        "trace_select": "261023I1G1A0000002", "trace_shift": "261023I1G1A0000003",
+                        "trace_select": S1, "trace_shift": H1,
                         "stages": [{"stage": "select", "verdict": "OK"}, {"stage": "shift", "verdict": "NG"}]})
-    assert taken["261023I1G1A0000002"] == "OK" and taken["261023I1G1A0000003"] == "NG"
+    assert taken[S1] == "OK" and taken[H1] == "NG"
     assert page.printed == []                                       # SHIFT NG: no label at all
 
 
@@ -205,23 +217,25 @@ def test_console_at_prints_both_labels_only_when_both_cables_pass(monkeypatch):
     assert page.printed == [("SELECT", "TR-S4"), ("SHIFT", "TR-H4")]
 
 
-def test_console_mt_one_label_for_both_and_stop_frees_an_untested_code(monkeypatch):
+def test_console_mt_two_labels_and_stop_frees_untested_codes(monkeypatch):
+    M1, M2, H9 = "261023I1G1A0000004", "261023I1G1A0000005", "261023I1G1A0000009"
     page, taken, errors = _console(monkeypatch)
-    page.settings["test"]["model_type"], page._flow = "MT", "mt_scan"
-    page.scan("select", lbl("261023I1G1A0000004"))
-    assert page.ctl.sent == [("scan", "select", lbl("261023I1G1A0000004"), "261023I1G1A0000004")]
-    assert page.scan_entries["shift"].get() == lbl("261023I1G1A0000004")
-    page._flow = "idle"
-    page._pc_part_done({"part_id": "P2", "type": "MT", "verdict": "OK", "trace_select": "261023I1G1A0000004",
-                        "trace_shift": "261023I1G1A0000004", "stages": [{"stage": "select", "verdict": "OK"},
-                                                           {"stage": "shift", "verdict": "OK"}]})
-    assert taken == {"261023I1G1A0000004": "OK"} and page.printed == [("BOTH", "261023I1G1A0000004")]
-    # AT: SHIFT scanned, then STOP before its test started -> the SHIFT code is not kept
-    page.settings["test"]["model_type"], page._flow = "AT", "at_scan_shift"
-    page.scan("shift", lbl("261023I1G1A0000009"))
-    page._pc_part_done({"part_id": "P3", "type": "AT", "verdict": "ABORTED",
-                        "stages": [{"stage": "select", "verdict": "OK"}]})
-    assert "261023I1G1A0000009" not in taken
+    page.settings["test"]["model_type"] = "MT"
+    page.scan("shift", lbl(M2))                                      # either order
+    page.scan("select", lbl(M1))
+    assert page.ctl.sent == [("scan", "shift", lbl(M2), M2), ("scan", "select", lbl(M1), M1)]
+    page._flow = "run_both"
+    page._pc_part_done({"part_id": "P2", "type": "MT", "verdict": "OK", "trace_select": M1,
+                        "trace_shift": M2, "stages": [{"stage": "select", "verdict": "OK"},
+                                                      {"stage": "shift", "verdict": "OK"}]})
+    assert taken == {M1: "OK", M2: "OK"} and page.printed == [("BOTH", M1)]
+    # one label scanned, then STOP before the test started -> its code is not kept
+    page._set_flow = lambda st: None
+    page._flow, page._scanned = "scan_both", {}
+    page.scan("shift", lbl(H9))
+    assert taken[H9] == "TESTING"
+    page._pc_part_done({"part_id": "P3", "type": "AT", "verdict": "ABORTED", "stages": []})
+    assert H9 not in taken
 
 
 def test_console_scan_is_refused_when_the_database_cannot_check(monkeypatch):

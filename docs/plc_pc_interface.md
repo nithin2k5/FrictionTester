@@ -230,11 +230,11 @@ rewritten when both axes are idle; RUN waits for them. If the other axis is stuc
 routine), the return is skipped and the axis stays at P1. **To verify on the machine**: the PLC
 recalculates D02018 after the write (the simulator does; otherwise the axis would stay at P1).
 
-* AT: RUN → SELECT label (SELECT field only) → SELECT routine → SHIFT label → SHIFT routine → one part.
-  A SELECT INCOMPLETE ends the part; OK/NG continue to SHIFT.
-* MT: RUN → one label (copied to both fields) → both routines together, each tracked on its own →
-  one part. **Refused unless `mt_parallel_verified`** (never silently made sequential).
-* Refused: wrong field, scans while testing or before RUN, invalid type, RUN while active, model change
+* MT and AT: RUN → flow `scan_both`: SELECT label + SHIFT label (either order, each its own code; a
+  box scanned twice or the other cable's code is refused) → flow `run_both`: both routines together,
+  each tracked on its own → one part. Nothing moves until both labels are in.
+  **Refused unless `mt_parallel_verified`** (never silently made sequential).
+* Refused: scans while testing or before RUN, invalid type, RUN while active, model change
   during a part. Label check (`friction_tester/label_scan.py`): the ISO 15434 label must hold the loaded
   model's part number and ALC code; its `T` field is the traceability code, which must not be in
   `TBL_SCANS` (claimed with a unique key before the stage starts, result stored when the part ends,

@@ -647,6 +647,7 @@ class TestConsolePage(tk.Frame):
         self._roll_day()
         # Test flow state (see start_flow / on_scan)
         self._claims = {}            # cable ("select" / "shift" / "both") -> traceability code in TBL_SCANS
+        self._scanned = {}           # scan_both: cable -> accepted traceability code of this part
         self._scan_busy = False      # a label's traceability code is being checked
         self._flow = "idle"
         self._pending = set()            # cables whose test is still running
@@ -1582,7 +1583,7 @@ class TestConsolePage(tk.Frame):
     def test_in_progress(self):
         """Why closing now would lose a part, or None."""
         state = self.flow.state if self.shared and self.flow else self._flow
-        if "_run" in state:
+        if "_run" in state or state == "run_both":
             return "A test is running"
         if state == "at_scan_shift":
             return "This part's SELECT test is done but its SHIFT test is not"
@@ -1997,12 +1998,16 @@ class TestConsolePage(tk.Frame):
         threading.Thread(target=worker, daemon=True).start()
 
     # ------------------------------------------------------- test flow
-    # AT: scan SELECT label -> SELECT test -> scan SHIFT label -> SHIFT test.
-    # MT: scan one label -> SELECT and SHIFT tests run at the same time.
+    # MT and AT (PC interface and stand-alone): scan the SELECT and SHIFT labels (either
+    # order) -> both cables are tested at the same time.
+    # The shared-cycle / kd PLC flows (plc.part_flow) keep their own states: AT scan SELECT ->
+    # SELECT test -> scan SHIFT -> SHIFT test; MT one label -> both.
     # After a part completes the flow waits for the next part's first scan;
     # STOP returns it to idle.
     FLOW_TEXT = {
         "idle": ("Press RUN", theme.MUTED),
+        "scan_both": ("Scan SELECT + SHIFT labels", theme.TITLE_FG),
+        "run_both": ("SELECT + SHIFT testing", theme.UPDATE),
         "at_scan_select": ("AT · Scan SELECT label", theme.TITLE_FG),
         "at_run_select": ("AT · SELECT testing", theme.UPDATE),
         "at_scan_shift": ("AT · Scan SHIFT label", theme.TITLE_FG),
@@ -2012,13 +2017,28 @@ class TestConsolePage(tk.Frame):
     }
 
     def _set_flow(self, state):
+        if state == "scan_both" and self._flow != "scan_both":
+            self._scanned = {}                     # a new part: no label scanned yet
         self._flow = state
         text, color = self.FLOW_TEXT[state]
         if self._skip_scan() and state == "at_scan_shift":
             text = "AT · Press RUN for SHIFT"
+        mtype = self.settings["test"].get("model_type", "")
+        if state in ("scan_both", "run_both") and mtype:
+            text = f"{mtype} · {text}"
         self.flow_lbl.config(text=text, fg=color)
-        # Outline the box the operator should scan into next
-        expect = {"at_scan_select": "select", "at_scan_shift": "shift", "mt_scan": "select"}.get(state)
+        self._outline_scan_box()
+
+    def _scan_box_expected(self, state=None):
+        """The box the operator should scan into next, or None."""
+        state = state or self._flow
+        if state == "scan_both":
+            return next((k for k in ("select", "shift") if k not in self._scanned), None)
+        return {"at_scan_select": "select", "at_scan_shift": "shift", "mt_scan": "select"}.get(state)
+
+    def _outline_scan_box(self):
+        """Outline the box the operator should scan into next."""
+        expect = self._scan_box_expected()
         if self._skip_scan():
             expect = None
         for key, e in self.scan_entries.items():
@@ -2028,7 +2048,7 @@ class TestConsolePage(tk.Frame):
             self.scan_entries[expect].focus_set()
 
     def _first_scan_state(self):
-        return "mt_scan" if self.settings["test"].get("model_type") == "MT" else "at_scan_select"
+        return "scan_both"
 
     def set_target(self):
         """Enter in the Target box: store the typed target."""
@@ -2140,16 +2160,11 @@ class TestConsolePage(tk.Frame):
         for e in self.scan_entries.values():
             e.delete(0, "end")
         if self._skip_scan():
-            if mtype == "MT":
-                self._set_flow("mt_run")
-                self._start_cable_tests([0, 1])
-            else:
-                self._set_flow("at_run_select")
-                self._start_cable_tests([0])
+            self._set_flow("run_both")
+            self._start_cable_tests([0, 1])
             return
         self._set_flow(self._first_scan_state())
-        self._set_status(f"{model} ({mtype}): scan the {'label' if mtype == 'MT' else 'SELECT label'}",
-                         theme.PASS)
+        self._set_status(f"{model} ({mtype}): scan the SELECT and SHIFT labels", theme.PASS)
 
     def _skip_scan(self):
         """Temporary: RUN starts the test without label scans (test.skip_scan)."""
@@ -2195,7 +2210,10 @@ class TestConsolePage(tk.Frame):
         if not label:
             return
         _ui.info(f"scan {key.upper()}: {label!r}")
-        expect = {"at_scan_select": "select", "at_scan_shift": "shift", "mt_scan": key}.get(self._flow)
+        if self._flow == "scan_both":
+            expect = key if key not in self._scanned else None
+        else:
+            expect = {"at_scan_select": "select", "at_scan_shift": "shift", "mt_scan": key}.get(self._flow)
         if expect != key or self._skip_scan():
             self._dispatch_scan(key, label, "")      # not expected here: the flow says why
             return
@@ -2211,6 +2229,13 @@ class TestConsolePage(tk.Frame):
             self.scan_entries[key].delete(0, "end")
             self._set_status(f"Label rejected: {exc}", theme.FAIL, hold=6)
             return
+        if self._flow == "scan_both" and parsed["trace"] in self._scanned.values():
+            self._log_scan(key, label, parsed["trace"], "rejected: the other cable's label")
+            messagebox.showerror("Wrong label", "This is the other cable's label - each cable has its "
+                                 f"own label.\n\nTraceability code: {parsed['trace']}", parent=self)
+            self.scan_entries[key].delete(0, "end")
+            self._set_status("Label rejected: the other cable's label", theme.FAIL, hold=6)
+            return
         if (self.settings["test"].get("scan") or {}).get("unique_trace", True):
             self._claim_scan(key, label, parsed)
         else:
@@ -2219,6 +2244,9 @@ class TestConsolePage(tk.Frame):
 
     def _dispatch_scan(self, key, label, trace):
         """Hand a label to the part flow."""
+        if self._flow == "scan_both" and trace:
+            self._scanned[key] = trace           # this cable's label is in; outline the other box
+            self._outline_scan_box()
         if self._flow == "mt_scan":
             for e in self.scan_entries.values():   # MT: one label for both cables
                 if e.get().strip() != label:
@@ -2231,7 +2259,16 @@ class TestConsolePage(tk.Frame):
                 self.flow.scan(key, label)
             return
         state = self._flow
-        if state == "at_scan_select" and key == "select":
+        if state == "scan_both":
+            if not trace:
+                self._set_status(f"{key.upper()} label already scanned - scan the other label", theme.BUSY)
+            elif len(self._scanned) == 2:
+                self._set_flow("run_both")
+                self._start_cable_tests([0, 1])
+            else:
+                other = "SHIFT" if key == "select" else "SELECT"
+                self._set_status(f"{key.upper()} label accepted - scan the {other} label", theme.PASS)
+        elif state == "at_scan_select" and key == "select":
             self._set_flow("at_run_select")
             self._start_cable_tests([0])
         elif state == "at_scan_shift" and key == "shift":

@@ -1058,9 +1058,9 @@ class PcController:
             return "RUN: load a model first (Model Change)"
         if info.get("type") not in ("MT", "AT"):
             return f"RUN: model {info['model']} has an invalid Type ({info.get('type') or 'none'})"
-        if info["type"] == "MT" and not self.cfg.get("mt_parallel_verified"):
-            return ("MT needs both axes to run together, which is not verified on this machine "
-                    "(machine_profile.mt_parallel_verified)")
+        if not self.cfg.get("mt_parallel_verified"):
+            return ("Both cables are tested together, which needs both axes to run at the same time - "
+                    "not verified on this machine (machine_profile.mt_parallel_verified)")
         why = self._can_move()
         if why:
             return why
@@ -1070,9 +1070,6 @@ class PcController:
         return None
 
     def _cmd_run(self, info, now):
-        if self.flow == "at_scan_shift" and self.skip_scan and self.part:
-            self._start_stage(["shift"], "at_run_shift", now)
-            return
         if self.part is not None and "pending" in self.part:
             self._msg("RUN refused: the last part is being logged - press RUN again in a moment", "busy")
             return
@@ -1109,31 +1106,33 @@ class PcController:
         self.stop_state = ""
         self.log.log("PART", "armed", part=self.part["id"], model=info["model"], type=info["type"])
         if self.skip_scan:
-            if info["type"] == "MT":
-                self._start_stage(["select", "shift"], "mt_run", now)
-            else:
-                self._start_stage(["select"], "at_run_select", now)
+            self._start_stage(["select", "shift"], "run_both", now)
         else:
-            self._set_flow("mt_scan" if info["type"] == "MT" else "at_scan_select")
-            self._msg(f"{info['model']} ({info['type']}): scan the "
-                      f"{'label' if info['type'] == 'MT' else 'SELECT label'}", "pass")
+            self._set_flow("scan_both")
+            self._msg(f"{info['model']} ({info['type']}): scan the SELECT and SHIFT labels", "pass")
 
     def _cmd_scan(self, box, label, now, trace=""):
-        """A checked label (the UI parsed it and made sure its traceability code is new)."""
+        """A checked label (the UI parsed it and made sure its traceability code is new).
+        MT and AT: the SELECT and SHIFT labels are both scanned (either order), then both
+        cables are tested at the same time."""
         s = self.flow
-        if s == "at_scan_select" and box == "select":
-            self.part["labels"]["select"], self.part["traces"]["select"] = label, trace
-            self._start_stage(["select"], "at_run_select", now)
-        elif s == "at_scan_shift" and box == "shift":
-            self.part["labels"]["shift"], self.part["traces"]["shift"] = label, trace
-            self._start_stage(["shift"], "at_run_shift", now)
-        elif s == "mt_scan":                   # MT: one label for both cables
-            self.part["labels"] = {"select": label, "shift": label}
-            self.part["traces"] = {"select": trace, "shift": trace}
-            self._start_stage(["select", "shift"], "mt_run", now)
+        if s == "scan_both" and box in ("select", "shift"):
+            other = "shift" if box == "select" else "select"
+            if box in self.part["labels"]:
+                self._msg(f"{box.upper()} label already scanned - scan the {other.upper()} label", "busy")
+                return
+            if trace and self.part["traces"].get(other) == trace:
+                self._msg(f"Scan refused: that is the {other.upper()} cable's label", "fail")
+                return
+            self.part["labels"][box], self.part["traces"][box] = label, trace
+            self.log.log("SCAN", box.upper(), part=self.part["id"], trace=trace or "-")
+            if other in self.part["labels"]:
+                self._start_stage(["select", "shift"], "run_both", now)
+            else:
+                self._msg(f"{box.upper()} label accepted - scan the {other.upper()} label", "pass")
         elif s == "idle":
             self._msg("Scan refused: press RUN first", "busy")
-        elif s.endswith("_run") or "_run_" in s:
+        elif s == "run_both":
             self._msg("Scan refused: a test is running", "busy")
         else:
             self._msg(f"Scan refused: wrong field ({box})", "busy")
@@ -1147,8 +1146,7 @@ class PcController:
 
     def _start_stage(self, axes, run_state, now):
         info = self.part["info"]
-        # The part timeout covers one stage: the wait between SELECT and SHIFT (operator scan
-        # or RUN) is not machine time and must not count against it.
+        # The part timeout starts with the test: the wait for the label scans is not machine time.
         self.part["t0"] = now
         self._set_flow(run_state)
         prepare = getattr(self.sampler, "prepare", None)
@@ -1254,24 +1252,11 @@ class PcController:
                 part["failed"][r.axis] = f"part timeout ({limit:g} s)"
             self.routines.clear()
             self._latch(f"part timeout ({limit:g} s)")
-        if self.routines or self.flow not in ("at_run_select", "at_run_shift", "mt_run"):
+        if self.routines or self.flow != "run_both":
             return
         if "pending" in part:              # SHIFT done: the result stays on screen for the hold
             if now >= part["pending"][2]:
                 self._finalize(*part["pending"][:2])
-            return
-        if part["failed"] and self.flow == "at_run_select":
-            self._finalize("INCOMPLETE", [f"{pp.AXIS_NAME[a]}: {m}" for a, m in part["failed"].items()])
-            return
-        if self.flow == "at_run_select":
-            res = part["results"]["select"]
-            if res["verdict"] == "INCOMPLETE":
-                self._finalize("INCOMPLETE", [f"SELECT: {p}" for p in res["problems"]])
-                return
-            self._emit("stage_done", self._stage_record("select", res))
-            self._set_flow("at_scan_shift")
-            nxt = "press RUN for the SHIFT routine" if self.skip_scan else "scan the SHIFT label"
-            self._msg(f"SELECT {res['verdict']} - {nxt}", "pass" if res["ok"] else "fail")
             return
         if part["failed"]:
             verdict, reasons = "INCOMPLETE", [f"{pp.AXIS_NAME[a]}: {m}" for a, m in part["failed"].items()]
@@ -1284,8 +1269,8 @@ class PcController:
                            if part["results"][c]["verdict"] == "INCOMPLETE"]
             else:
                 verdict, reasons = ("OK" if verdicts == ["OK", "OK"] else "NG"), []
-        # After SHIFT the part is held RESULT_HOLD_S (machine_profile.result_hold_s) before it is
-        # logged and the console reset, so the operator sees the SHIFT result first.
+        # After both cables the part is held RESULT_HOLD_S (machine_profile.result_hold_s) before it is
+        # logged and the console reset, so the operator sees both results first.
         hold = float(self.cfg.get("result_hold_s", RESULT_HOLD_S) or 0.0)
         if hold <= 0:
             self._finalize(verdict, reasons)
@@ -1294,14 +1279,6 @@ class PcController:
         self.log.log("HOLD", f"part {verdict} - logged in {hold:g} s", part=part["id"])
         self._msg(f"Part {verdict} - logging and resetting for the next test in {hold:g} s",
                   "pass" if verdict == "OK" else "fail")
-
-    def _stage_record(self, cable, res):
-        """One finished AT cable (SELECT), announced before the SHIFT scan. Its label is not
-        printed yet: an AT part's labels print only when both cables are OK."""
-        part, info = self.part, self.part["info"]
-        return {"part_id": part["id"], "stage": cable, "verdict": res["verdict"],
-                "model": info["model"], "type": info["type"], "part_number": info.get("part_number", ""),
-                f"label_{cable}": part["labels"].get(cable, ""), f"trace_{cable}": part["traces"].get(cable, "")}
 
     def _finalize(self, verdict, reasons):
         """End the active part exactly once."""

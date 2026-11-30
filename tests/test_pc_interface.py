@@ -112,16 +112,12 @@ class Rig:
         return [e[1] for e in self.events if e[0] == "message"]
 
     def run_part(self, mtype, labels=("LBL-1", "LBL-2")):
+        """RUN, scan the SELECT and SHIFT labels (both cables then start together), wait for idle."""
         self.ctl.submit("run", dict(INFO, type=mtype))
         self.step()
         self.ctl.submit("scan", "select", labels[0])
-        if mtype == "MT":
-            self.until(lambda: self.ctl.flow == "idle")
-            return
-        self.until(lambda: self.ctl.flow in ("at_scan_shift", "idle"))
-        if self.ctl.flow == "at_scan_shift":
-            self.ctl.submit("scan", "shift", labels[1])
-            self.until(lambda: self.ctl.flow == "idle")
+        self.ctl.submit("scan", "shift", labels[1] if len(labels) > 1 else labels[0] + "-H")
+        self.until(lambda: self.ctl.flow == "idle")
 
     def requests_clear(self):
         return all(self.sim.D[4100 + i] == 0 for i in range(3))
@@ -235,7 +231,6 @@ def test_parameters_frozen_during_an_active_part():
     r.step()
     assert "frozen" in r.messages()[-1] and r.sim.D[4202] == 100
     r.ctl.submit("scan", "select", "S")
-    r.until(lambda: r.ctl.flow == "at_scan_shift")
     r.ctl.submit("scan", "shift", "H")
     r.until(lambda: r.ctl.flow == "idle")
     r.until(lambda: r.sim.D[4202] == 120)            # applied after the part
@@ -243,25 +238,30 @@ def test_parameters_frozen_during_an_active_part():
 
 # ------------------------------------------------------------------ AT / MT
 def test_at_part_order_and_one_result():
+    """Both labels are scanned first (either order), then both cables are tested together."""
     r = Rig()
     r.confirm_params()
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
-    r.ctl.submit("scan", "shift", "WRONG")
+    r.ctl.submit("scan", "shift", "SHF-1")
     r.step()
-    assert "wrong field" in r.messages()[-1]
+    assert "scan the SELECT label" in r.messages()[-1] and r.ctl.flow == "scan_both"
+    r.ctl.submit("scan", "shift", "AGAIN")
+    r.step()
+    assert "already scanned" in r.messages()[-1]
+    r.run(1.0)
+    assert r.sim.starts["select"]["pull"] == 0 and r.sim.starts["shift"]["pull"] == 0
     r.ctl.submit("scan", "select", "SEL-1")
-    r.until(lambda: r.sim.axes["select"].seq["pull"].word != 0)
+    r.until(lambda: all(r.sim.axes[a].seq["pull"].word != 0 for a in pp.AXES))
+    assert r.ctl.flow == "run_both"
     r.ctl.submit("scan", "select", "AGAIN")
     r.step()
     assert "test is running" in r.messages()[-1]
-    r.until(lambda: r.ctl.flow == "at_scan_shift")
-    assert r.sim.starts["shift"]["pull"] == 0
-    r.ctl.submit("scan", "shift", "SHF-1")
     r.until(lambda: r.ctl.flow == "idle")
     parts = r.parts()
     assert len(parts) == 1 and parts[0]["verdict"] == "OK" and parts[0]["counted"]
     assert [s["stage"] for s in parts[0]["stages"]] == ["select", "shift"]
+    assert (parts[0]["label_select"], parts[0]["label_shift"]) == ("SEL-1", "SHF-1")
     for axis in pp.AXES:
         # back to origin by positioning (Measurement start 0), not by the HOME origin search
         assert r.sim.starts[axis] == {"home": 0, "pull": 1, "push": 1, "meas": 2}
@@ -269,7 +269,6 @@ def test_at_part_order_and_one_result():
         assert r.sim.axes[axis].params["meas_start"] == 100          # real value written back
     assert r.ctl.params["state"] == "confirmed" and not r.ctl.origin_zeroed
     assert r.requests_clear()
-
 
 def test_stop_while_going_to_origin_rewrites_the_parameters():
     """STOP between the Measurement-start-0 write and its restore: the model's real
@@ -279,7 +278,8 @@ def test_stop_while_going_to_origin_rewrites_the_parameters():
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "SEL-1")
-    r.until(lambda: r.ctl.origin_zeroed == {"select"})
+    r.ctl.submit("scan", "shift", "SEL-1-H")
+    r.until(lambda: "select" in r.ctl.origin_zeroed)
     assert r.sim.axes["select"].params["meas_start"] == 0
     r.ctl.submit("stop")
     r.step()
@@ -295,7 +295,6 @@ def test_part_is_logged_two_seconds_after_shift():
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "SEL-1")
-    r.until(lambda: r.ctl.flow == "at_scan_shift")
     r.ctl.submit("scan", "shift", "SHF-1")
     r.until(lambda: r.ctl.part is not None and "pending" in r.ctl.part)
     held = r.clock.t
@@ -316,7 +315,7 @@ def test_waiting_before_shift_does_not_count_against_the_part_timeout():
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "SEL-1")
-    r.until(lambda: r.ctl.flow == "at_scan_shift")
+    r.ctl.submit("scan", "shift", "SEL-1-H")
     r.clock.t += 700.0                                              # the part waits for the SHIFT scan
     r.step()
     r.ctl.submit("scan", "shift", "SHF-1")
@@ -336,6 +335,7 @@ def test_stop_during_the_hold_logs_the_part_not_aborted():
     r.ctl.submit("run", dict(INFO, type="MT"))
     r.step()
     r.ctl.submit("scan", "select", "MT-2")
+    r.ctl.submit("scan", "shift", "MT-2-H")
     r.until(lambda: r.ctl.part is not None and "pending" in r.ctl.part)
     r.ctl.submit("stop")
     r.step()
@@ -359,6 +359,9 @@ def test_mt_shared_words_without_lost_bits_and_mt_gate():
     gated = Rig(cfg={"mt_parallel_verified": False})
     gated.confirm_params()
     gated.ctl.submit("run", dict(INFO, type="MT"))
+    gated.step()
+    assert "not verified" in gated.messages()[-1] and gated.ctl.flow == "idle"
+    gated.ctl.submit("run", dict(INFO, type="AT"))       # AT tests both cables together too
     gated.step()
     assert "not verified" in gated.messages()[-1] and gated.ctl.flow == "idle"
 
@@ -395,6 +398,7 @@ def test_measurement_window_closes_at_completion_not_release():
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "S")
+    r.ctl.submit("scan", "shift", "S-H")
     r.until(lambda: r.sim.axes["select"].complete["pull"])
     r.step()
     assert not r.sampler.open
@@ -407,6 +411,7 @@ def test_position_fallback_only_when_selected():
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "S")
+    r.ctl.submit("scan", "shift", "S-H")
     r.until(lambda: r.ctl.flow == "idle")
     assert r.parts()[0]["verdict"] == "INCOMPLETE"
     assert any("not readable" in x for x in r.parts()[0]["reasons"])
@@ -428,6 +433,7 @@ def test_echo_without_acceptance_fails():
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "S")
+    r.ctl.submit("scan", "shift", "S-H")
     r.until(lambda: r.ctl.flow == "idle")
     assert any("no fresh sequence" in x for x in r.parts()[0]["reasons"])
     assert r.ctl.fault
@@ -578,7 +584,6 @@ def test_measurement_start_timeout_branch_is_a_failure():
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "S")
-    r.until(lambda: r.ctl.flow == "at_scan_shift")
     r.ctl.submit("scan", "shift", "H")
     r.until(lambda: r.ctl.flow == "idle")
     assert any("timeout branch" in x for x in r.parts()[-1]["reasons"])
@@ -613,6 +618,7 @@ def test_disconnect_during_stroke_latches_fault_no_resend():
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "S1")
+    r.ctl.submit("scan", "shift", "S1-H")
     r.until(lambda: r.sim.axes["select"].seq["pull"].word != 0)
     r.sim.connected = False
     r.run(1.0)
@@ -640,6 +646,7 @@ def test_stop_then_late_completion_is_ignored():
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "S1")
+    r.ctl.submit("scan", "shift", "S1-H")
     r.until(lambda: r.sim.axes["select"].seq["pull"].step == 3)
     r.ctl.submit("stop")
     r.step()
@@ -660,6 +667,7 @@ def test_one_axis_fails_while_the_other_finishes():
     r.ctl.submit("run", dict(INFO, type="MT"))
     r.step()
     r.ctl.submit("scan", "select", "MT-1")
+    r.ctl.submit("scan", "shift", "MT-1-H")
     r.until(lambda: r.sim.axes["select"].seq["pull"].word != 0)
     r.sim.stuck["select"] = True
     r.until(lambda: r.ctl.flow == "idle", limit=40)
@@ -1347,6 +1355,7 @@ def test_closing_mid_stroke_stops_the_capture_and_releases_the_bit():
     r.ctl.submit("run", dict(INFO, type="AT"))
     r.step()
     r.ctl.submit("scan", "select", "S")
+    r.ctl.submit("scan", "shift", "S-H")
     r.until(lambda: r.sampler.open, limit=30)            # a measuring stroke's capture is running
     idx, n = pp.COMMANDS["select"]["pull"]
     assert r.sim.D[4100 + idx] >> n & 1                    # PULL request bit ON
@@ -1666,28 +1675,21 @@ def test_the_verdict_judges_val_the_mean_of_pull_and_push_not_each_value():
     assert high["verdict"] == "NG" and "Val 10.500" in high["problems"][0]
 
 
-def test_scanned_traceability_codes_go_into_the_part_and_select_is_announced_for_its_label():
-    """AT: SELECT's label prints when SELECT ends (stage_done), before SHIFT is scanned;
-    each cable keeps its own traceability code. MT: one code for both cables."""
-    r = Rig()
-    r.confirm_params()
-    r.ctl.submit("run", dict(INFO, type="AT"))
-    r.step()
-    r.ctl.submit("scan", "select", "AB12TR-S1", "TR-S1")
-    r.until(lambda: r.ctl.flow == "at_scan_shift")
-    stage = [e[1] for e in r.events if e[0] == "stage_done"]
-    assert len(stage) == 1 and stage[0]["stage"] == "select" and stage[0]["verdict"] == "OK"
-    assert stage[0]["trace_select"] == "TR-S1" and stage[0]["label_select"] == "AB12TR-S1"
-    assert not r.parts()
-    r.ctl.submit("scan", "shift", "AB12TR-H1", "TR-H1")
-    r.until(lambda: r.ctl.flow == "idle")
-    part = r.parts()[0]
-    assert (part["trace_select"], part["trace_shift"]) == ("TR-S1", "TR-H1")
-    assert (part["label_select"], part["label_shift"]) == ("AB12TR-S1", "AB12TR-H1")
-    r.ctl.submit("run", dict(INFO, type="MT"))
-    r.step()
-    r.ctl.submit("scan", "select", "AB12TR-M1", "TR-M1")
-    r.until(lambda: len(r.parts()) == 2)
-    mt = r.parts()[1]
-    assert mt["trace_select"] == mt["trace_shift"] == "TR-M1"
-    assert len([e for e in r.events if e[0] == "stage_done"]) == 1          # MT: no SELECT-only label
+def test_scanned_traceability_codes_go_into_the_part():
+    """MT and AT: each cable has its own label and traceability code; the other cable's
+    code is refused for the second scan."""
+    for mtype in ("AT", "MT"):
+        r = Rig()
+        r.confirm_params()
+        r.ctl.submit("run", dict(INFO, type=mtype))
+        r.step()
+        r.ctl.submit("scan", "select", "LBL-S1", "TR-S1")
+        r.ctl.submit("scan", "shift", "LBL-S1", "TR-S1")
+        r.step()
+        assert "SELECT cable's label" in r.messages()[-1] and r.ctl.flow == "scan_both"
+        r.ctl.submit("scan", "shift", "LBL-H1", "TR-H1")
+        r.until(lambda: r.ctl.flow == "idle")
+        part = r.parts()[0]
+        assert (part["trace_select"], part["trace_shift"]) == ("TR-S1", "TR-H1")
+        assert (part["label_select"], part["label_shift"]) == ("LBL-S1", "LBL-H1")
+        assert not [e for e in r.events if e[0] == "stage_done"]

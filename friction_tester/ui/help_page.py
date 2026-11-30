@@ -118,7 +118,7 @@ CHAPTERS = [
     ("h", "Model Information"),
     ("kv", [
         ("Model", "The model name - the key of the model; it cannot be changed once saved."),
-        ("Type", "AT (SELECT, then SHIFT) or MT (both cables together)."),
+        ("Type", "AT or MT. Both are tested the same way: both cables together."),
         ("Part Number", "Printed on the label; it can also be part of the label format."),
         ("Customer / ALC Code", "Part details for the label. A scanned label's ALC code must be "
                                 "this one."),
@@ -158,11 +158,11 @@ CHAPTERS = [
         "Set the production target if it is empty.",
         "Press RUN. If an axis is not at origin it is homed first - the message says "
         "\"Waiting for … to reach origin\" and the test starts by itself when both are home.",
-        "Scan the label (see Scanning Labels). AT: scan the SELECT cable's label - the SELECT "
-        "cable is tested. Then scan the SHIFT cable's label - the SHIFT cable is tested. If both "
-        "are OK, the SELECT and SHIFT labels print; if either fails, no label prints.",
-        "MT: scan the one label of the two cables - both are tested together, and when both are OK "
-        "one label prints for the part.",
+        "Scan the SELECT cable's label and the SHIFT cable's label, in either order (see Scanning "
+        "Labels). The box still to scan is outlined. Nothing moves after the first label.",
+        "When both labels are accepted, the SELECT and SHIFT cables are tested at the same time "
+        "(MT and AT).",
+        "If both are OK the labels print (AT: SELECT and SHIFT, MT: one); if either fails, none.",
         "When both cables are done the part is judged OK or NG, saved and counted.",
         "Once the part is saved the results, graphs and labels clear by themselves - the console "
         "is ready for the next part of the same model. INCMP parts stay on screen so the reason "
@@ -174,9 +174,8 @@ CHAPTERS = [
         ("Manual", "Opens the manual operation view (see Manual Operation)."),
         ("Clear Results", "Clears the result boxes."),
     ]),
-    ("note", "A SELECT result of INCOMPLETE ends the part - SHIFT is not tested."),
-    ("warn", "MT models (both cables together) are refused until running both axes at the same "
-             "time has been verified on this machine."),
+    ("warn", "Testing (both cables together, MT and AT) is refused until running both axes at "
+             "the same time has been verified on this machine (machine_profile.mt_parallel_verified)."),
 ]),
 
 ("The Test Cycle", [
@@ -261,7 +260,8 @@ CHAPTERS = [
         ("Label already tested", "The traceability code was scanned for a test before (OK, NG or "
                                  "incomplete) - the test does not start. Every code is tested once."),
         ("AT", "Two labels: the SELECT cable's and the SHIFT cable's, each with its own code."),
-        ("MT", "One label for both cables: one scan starts both."),
+        ("Two labels", "MT and AT: the SELECT and SHIFT cables each have a label. The second "
+                       "cable's label must not be the first one's. Both scanned = both start."),
         ("STOP", "A label scanned for a cable that never started testing is forgotten, so it can "
                  "be scanned again."),
     ]),
