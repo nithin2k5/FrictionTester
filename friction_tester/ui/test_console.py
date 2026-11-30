@@ -1002,7 +1002,7 @@ class TestConsolePage(tk.Frame):
             self.ctl.submit("arm", info)
         if self._flow == "idle":
             self._show_idle_reason()
-            if self.scan_entries["select"].cget("state") == "disabled" and not self._skip_scan():
+            if self.scan_entries["select"].cget("state") == "disabled" and not self._skip_scan()                     and self.settings["test"]["select"].get("model"):
                 self._outline_scan_box()          # idle again: the SELECT box takes a scan
 
     def _show_idle_reason(self):
@@ -1969,7 +1969,7 @@ class TestConsolePage(tk.Frame):
         save_settings(self.settings)
         self._set_status(f"Model changed to {row['MM_MODEL']}" + (f" ({model_type})" if model_type else ""),
                          theme.PASS)
-        self.scan_entries["select"].focus_set()   # ready for the SELECT label
+        self._outline_scan_box()                  # a model is loaded: the SELECT box takes the label
 
     def _show_current_model(self):
         t = self.settings["test"]
@@ -2141,7 +2141,10 @@ class TestConsolePage(tk.Frame):
             expect = None
         # Not ready yet (idle, PC interface): the SELECT box still takes a scan, so the label is
         # seen and on_scan says why the test cannot start (a disabled box looks like a dead scanner).
-        typing = expect or ("select" if self.pc and self._flow == "idle" and not self._skip_scan() else None)
+        # No model loaded: no box takes a scan and the cursor is left alone (MODEL NO first).
+        loaded = bool(self.settings["test"]["select"].get("model"))
+        typing = expect or ("select" if self.pc and self._flow == "idle" and loaded and not self._skip_scan()
+                            else None)
         for key, e in self.scan_entries.items():
             # Only the box the flow waits for takes a scan: SHIFT stays disabled until the SELECT
             # label is verified, SELECT once its label is in.
