@@ -250,10 +250,13 @@ CHAPTERS = [
     ("p", "A test starts only from a scanned label. The label must belong to the loaded model, and "
           "its traceability code must never have been tested before."),
     ("kv", [
-        ("Label contents", "The model's ALC code and/or model number, then the traceability code. "
-                           "Labels with ALC code + model number, ALC code only, or model number only "
-                           "are all accepted."),
-        ("Wrong label", "The ALC code / model number on the label is not the loaded model's - the "
+        ("Label contents", "The cable's 2D code: [)> 06, then V supplier code, P part number, "
+                           "S ALC code, T traceability code, C measured values."),
+        ("Model check", "The loaded model's Part Number and ALC Code (Model Settings) must "
+                        "both be on the label (the model number is not checked). Case, dashes and spaces are ignored (43790-BM400 matches "
+                        "P43790BM400)."),
+        ("Traceability code", "The T field, e.g. 261023I1G1A0000118 (date, 4M, serial)."),
+        ("Wrong label", "The part number or ALC code on the label is not the loaded model's - the "
                         "test does not start. Load the right model or scan the right cable."),
         ("Label already tested", "The traceability code was scanned for a test before (OK, NG or "
                                  "incomplete) - the test does not start. Every code is tested once."),
@@ -264,12 +267,6 @@ CHAPTERS = [
     ]),
     ("p", "Every accepted scan is stored in TBL_SCANS with the label, model, cable and the result. "
           "Without the database a label cannot be checked, so the test does not start."),
-    ("h", "Label formats"),
-    ("p", "settings.json, test.scan.formats - the label layouts, tried in order: "
-          "{ALC}{MODEL}{TRACE}, {ALC}{TRACE}, {MODEL}{TRACE}. {ALC}, {MODEL} and {PART} must match "
-          "the loaded model; {TRACE} is the traceability code. A separator (space - _ ; : , | /) "
-          "between the parts is allowed. Other text in a format must be on the label as written, "
-          "e.g. {ALC}-{TRACE}. Put the longer formats first."),
 ]),
 
 ("Label Printing", [

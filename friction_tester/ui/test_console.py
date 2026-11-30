@@ -1518,6 +1518,8 @@ class TestConsolePage(tk.Frame):
             e.grid(row=r, column=1, sticky="ew", pady=1, ipady=1)
             # A barcode scanner types the label and ends with Enter.
             e.bind("<Return>", lambda _e, k=key: self.on_scan(k))
+            # The 2D label's GS / RS / EOT separators arrive as Ctrl keys, which an Entry ignores.
+            e.bind("<Key>", self._scan_control_char)
             self.scan_entries[key] = e
 
         # ---- Cameras: live Camera 1 and Camera 2 (set up on the Vision page) -----
@@ -1883,15 +1885,13 @@ class TestConsolePage(tk.Frame):
             self.model_entry.insert(0, model)
 
     def _parse_label(self, label):
-        """Split a scanned label per test.scan.formats against the loaded model.
+        """Check a scanned label against the loaded model's part number and ALC code.
         Returns label_scan.parse's dict; raises label_scan.ScanError."""
         from .. import label_scan
         t = self.settings["test"]
         info = t.get("model_info") or {}
-        formats = (t.get("scan") or {}).get("formats") or label_scan.DEFAULT_FORMATS
-        return label_scan.parse(label, formats, alc=info.get("MM_ALC_CODE", ""),
-                                model=t["select"].get("model") or info.get("MM_MODEL", ""),
-                                part=t.get("part_number", ""))
+        return label_scan.parse(label, alc=info.get("MM_ALC_CODE", ""),
+                                part=t.get("part_number", "") or info.get("MM_PART_NUMBER", ""))
 
     def _claim_scan(self, key, label, parsed):
         """Record the traceability code in TBL_SCANS (worker thread); the test starts only
@@ -2178,10 +2178,18 @@ class TestConsolePage(tk.Frame):
         if self.settings["test"]["commands"].get("test_stop", "").strip() and self.plc.is_open:
             self.plc_pulse("test_stop", "Test stop")
 
+    @staticmethod
+    def _scan_control_char(event):
+        """Keep a label's GS / RS / EOT separator in the scan box (label_scan.fields)."""
+        if event.char in ("\x1d", "\x1e", "\x04"):
+            event.widget.insert("insert", event.char)
+            return "break"
+        return None
+
     def on_scan(self, key):
         """A label was scanned (or typed + Enter) into the SELECT or SHIFT box. The test
-        starts only from a label that fits the loaded model (test.scan.formats) and whose
-        traceability code was never tested before (TBL_SCANS)."""
+        starts only from a label that holds the loaded model's part number and ALC code
+        (label_scan.py) and whose traceability code was never tested before (TBL_SCANS)."""
         from ..label_scan import ScanError
         label = self.scan_entries[key].get().strip()
         if not label:

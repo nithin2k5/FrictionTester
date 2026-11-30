@@ -7,44 +7,59 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from friction_tester.label_scan import ScanError, parse  # noqa: E402
+import re  # noqa: E402
 
-M = dict(alc="AB12", model="58810-K1000")
+from friction_tester.label_scan import ScanError, fields, parse, trace_code  # noqa: E402
 
-
-def test_the_three_label_kinds():
-    full = parse("AB1258810-K1000TR000123", **M)
-    assert full["trace"] == "TR000123" and full["format"] == "{ALC}{MODEL}{TRACE}"
-    assert full["alc"] == "AB12" and full["model"] == "58810-K1000"
-    alc = parse("AB12TR000124", **M)
-    assert alc["trace"] == "TR000124" and alc["format"] == "{ALC}{TRACE}" and alc["model"] == ""
-    model = parse("58810-K1000TR000125", **M)
-    assert model["trace"] == "TR000125" and model["format"] == "{MODEL}{TRACE}" and model["alc"] == ""
+M = dict(alc="P367M400", part="43790-BM400")
+GS, RS, EOT = "\x1d", "\x1e", "\x04"
+# The SELECT / SHIFT cable label (ISO 15434 format 06), as the scanner sends it
+LABEL = (f"[)>{RS}06{GS}VT007{GS}P43790BM400{GS}SP367M400{GS}T261023I1G1A0000118{GS}"
+         f"C67.1,81.3,104.1,108.9,-0.45,+0.08{GS}{RS}{EOT}")
 
 
-def test_separators_and_case():
-    assert parse("ab12 58810-k1000 TR9", **M)["trace"] == "TR9"
-    assert parse("AB12-TR9", **M)["trace"] == "TR9"
-    assert parse("AB12;58810-K1000;TR9", **M)["trace"] == "TR9"
+def lbl(trace="261023I1G1A0000118", part="43790BM400", alc="P367M400", sep=True):
+    text = LABEL.replace("261023I1G1A0000118", trace).replace("P43790BM400", "P" + part)
+    text = text.replace("SP367M400", "S" + alc)
+    return text if sep else re.sub("[\x1d\x1e\x04]", "", text)
+
+
+def test_the_machine_label():
+    got = parse(LABEL, **M)
+    assert got == {"trace": "261023I1G1A0000118", "alc": "P367M400", "part": "43790-BM400"}
+    assert fields(LABEL)[:4] == ["VT007", "P43790BM400", "SP367M400", "T261023I1G1A0000118"]
+
+
+def test_separators_dropped_by_the_scanner_and_case():
+    plain = lbl(sep=False)
+    assert fields(plain) == []
+    assert parse(plain, **M)["trace"] == "261023I1G1A0000118"
+    assert parse(plain.lower(), alc="p367m400", part="43790bm400")["trace"] == "261023I1G1A0000118"
 
 
 def test_a_label_of_another_model_is_refused():
-    with pytest.raises(ScanError, match="does not match the loaded model"):
-        parse("ZZ99TR000123", **M)
-    with pytest.raises(ScanError, match="does not match"):
-        parse("AB12", **M)                         # no traceability code
+    with pytest.raises(ScanError, match="part number 43790-BM400"):
+        parse(lbl(part="43790BM500"), **M)
+    with pytest.raises(ScanError, match="ALC code P367M400"):
+        parse(lbl(alc="P367M401"), **M)
+    with pytest.raises(ScanError, match="no traceability code"):
+        parse(LABEL.replace("T261023I1G1A0000118", "X1"), **M)
+    with pytest.raises(ScanError, match="no traceability code"):
+        parse("43790BM400 P367M400", **M)
     with pytest.raises(ScanError, match="empty"):
         parse("  ", **M)
 
 
-def test_formats_from_settings_and_a_model_without_alc():
-    fmts = ["{TRACE}/{PART}"]
-    assert parse("X77/PN-1", fmts, part="PN-1")["trace"] == "X77"
-    assert parse("58810-K1000TR1", alc="", model="58810-K1000")["format"] == "{MODEL}{TRACE}"
-    with pytest.raises(ScanError, match="no ALC Code or model number"):
-        parse("AB12TR1", ["{ALC}{TRACE}"], alc="", model="")
-    with pytest.raises(ScanError, match="no {TRACE}"):
-        parse("AB12", ["{ALC}"], **M)
+def test_the_model_needs_part_number_and_alc():
+    with pytest.raises(ScanError, match="no ALC code"):
+        parse(LABEL, part="43790-BM400")
+    with pytest.raises(ScanError, match="no part number / ALC code"):
+        parse(LABEL)
+
+
+def test_trace_code():
+    assert trace_code(LABEL) == "261023I1G1A0000118"
+    assert trace_code(lbl(trace="261124I1G1@0000007", sep=False)) == "261124I1G1@0000007"
 
 
 def test_label_printer_fills_the_trace_fields():
@@ -59,8 +74,15 @@ def test_label_printer_fills_the_trace_fields():
 def test_settings_v11_turns_scanning_on():
     from friction_tester.config import migrate
     new = migrate({"settings_version": 10, "test": {"skip_scan": True, "label_rule": {"mode": "none"}}})
-    assert new["settings_version"] == 11 and new["test"]["skip_scan"] is False
+    assert new["settings_version"] == 12 and new["test"]["skip_scan"] is False
     assert "label_rule" not in new["test"] and "scanned label" in new["migrated"][0]
+
+
+def test_settings_v12_drops_the_label_formats():
+    from friction_tester.config import migrate
+    new = migrate({"settings_version": 11, "test": {"scan": {"formats": ["{ALC}{TRACE}"], "unique_trace": True}}})
+    assert new["settings_version"] == 12 and new["test"]["scan"] == {"unique_trace": True}
+    assert "part number" in new["migrated"][0]
 
 
 # ------------------------------------------------------------------ Test Console scan logic
@@ -119,10 +141,10 @@ def _console(monkeypatch, scanned=None):
             locals()[name] = getattr(tc.TestConsolePage, name)
 
         def __init__(self):
-            self.settings = {"test": {"select": {"model": "58810-K1000"}, "model_type": "AT", "part_number": "",
-                                      "model_info": {"MM_ALC_CODE": "AB12"}, "skip_scan": False,
-                                      "scan": {"formats": ["{ALC}{MODEL}{TRACE}", "{ALC}{TRACE}",
-                                                           "{MODEL}{TRACE}"], "unique_trace": True}}}
+            self.settings = {"test": {"select": {"model": "58810-K1000"}, "model_type": "AT",
+                                      "part_number": "43790-BM400",
+                                      "model_info": {"MM_ALC_CODE": "P367M400"}, "skip_scan": False,
+                                      "scan": {"unique_trace": True}}}
             self.scan_entries = {"select": _Entry(), "shift": _Entry()}
             self._claims, self._scan_busy, self._alive = {}, False, True
             self._flow, self.pc, self.shared = "at_scan_select", True, False
@@ -151,23 +173,23 @@ def _console(monkeypatch, scanned=None):
 
 
 def test_console_at_scans_start_only_unique_matching_labels_and_print_per_cable(monkeypatch):
-    page, taken, errors = _console(monkeypatch, scanned={"TR-OLD": "OK"})
-    page.scan("select", "ZZ99TR1")                                  # another model's label
+    page, taken, errors = _console(monkeypatch, scanned={"261023I1G1A0000001": "OK"})
+    page.scan("select", lbl("261023I1G1A0000002", part="58810K1000", alc="X1"))                                  # another model's label
     assert errors == ["Wrong label"] and not page.ctl.sent and page.scan_entries["select"].get() == ""
-    page.scan("select", "AB12TR-OLD")                               # tested before
+    page.scan("select", lbl("261023I1G1A0000001"))                               # tested before
     assert errors[-1] == "Label already tested" and not page.ctl.sent
-    page.scan("select", "AB12TR-S1")
-    assert page.ctl.sent == [("scan", "select", "AB12TR-S1", "TR-S1")] and taken["TR-S1"] == "TESTING"
+    page.scan("select", lbl("261023I1G1A0000002"))
+    assert page.ctl.sent == [("scan", "select", lbl("261023I1G1A0000002"), "261023I1G1A0000002")] and taken["261023I1G1A0000002"] == "TESTING"
     page._flow = "at_scan_shift"
-    page.scan("shift", "AB12TR-S1")                                 # SELECT's code again for SHIFT
+    page.scan("shift", lbl("261023I1G1A0000002"))                                 # SELECT's code again for SHIFT
     assert errors[-1] == "Label already tested" and len(page.ctl.sent) == 1
-    page.scan("shift", "58810-K1000TR-H1")
-    assert page.ctl.sent[-1] == ("scan", "shift", "58810-K1000TR-H1", "TR-H1")
+    page.scan("shift", lbl("261023I1G1A0000003", sep=False))
+    assert page.ctl.sent[-1] == ("scan", "shift", lbl("261023I1G1A0000003", sep=False), "261023I1G1A0000003")
     page._flow = "idle"
     page._pc_part_done({"part_id": "P1", "type": "AT", "model": "58810-K1000", "verdict": "NG",
-                        "trace_select": "TR-S1", "trace_shift": "TR-H1",
+                        "trace_select": "261023I1G1A0000002", "trace_shift": "261023I1G1A0000003",
                         "stages": [{"stage": "select", "verdict": "OK"}, {"stage": "shift", "verdict": "NG"}]})
-    assert taken["TR-S1"] == "OK" and taken["TR-H1"] == "NG"
+    assert taken["261023I1G1A0000002"] == "OK" and taken["261023I1G1A0000003"] == "NG"
     assert page.printed == []                                       # SHIFT NG: no label at all
 
 
@@ -186,20 +208,20 @@ def test_console_at_prints_both_labels_only_when_both_cables_pass(monkeypatch):
 def test_console_mt_one_label_for_both_and_stop_frees_an_untested_code(monkeypatch):
     page, taken, errors = _console(monkeypatch)
     page.settings["test"]["model_type"], page._flow = "MT", "mt_scan"
-    page.scan("select", "AB1258810-K1000TR-M1")
-    assert page.ctl.sent == [("scan", "select", "AB1258810-K1000TR-M1", "TR-M1")]
-    assert page.scan_entries["shift"].get() == "AB1258810-K1000TR-M1"
+    page.scan("select", lbl("261023I1G1A0000004"))
+    assert page.ctl.sent == [("scan", "select", lbl("261023I1G1A0000004"), "261023I1G1A0000004")]
+    assert page.scan_entries["shift"].get() == lbl("261023I1G1A0000004")
     page._flow = "idle"
-    page._pc_part_done({"part_id": "P2", "type": "MT", "verdict": "OK", "trace_select": "TR-M1",
-                        "trace_shift": "TR-M1", "stages": [{"stage": "select", "verdict": "OK"},
+    page._pc_part_done({"part_id": "P2", "type": "MT", "verdict": "OK", "trace_select": "261023I1G1A0000004",
+                        "trace_shift": "261023I1G1A0000004", "stages": [{"stage": "select", "verdict": "OK"},
                                                            {"stage": "shift", "verdict": "OK"}]})
-    assert taken == {"TR-M1": "OK"} and page.printed == [("BOTH", "TR-M1")]
+    assert taken == {"261023I1G1A0000004": "OK"} and page.printed == [("BOTH", "261023I1G1A0000004")]
     # AT: SHIFT scanned, then STOP before its test started -> the SHIFT code is not kept
     page.settings["test"]["model_type"], page._flow = "AT", "at_scan_shift"
-    page.scan("shift", "AB12TR-H9")
+    page.scan("shift", lbl("261023I1G1A0000009"))
     page._pc_part_done({"part_id": "P3", "type": "AT", "verdict": "ABORTED",
                         "stages": [{"stage": "select", "verdict": "OK"}]})
-    assert "TR-H9" not in taken
+    assert "261023I1G1A0000009" not in taken
 
 
 def test_console_scan_is_refused_when_the_database_cannot_check(monkeypatch):
@@ -210,5 +232,5 @@ def test_console_scan_is_refused_when_the_database_cannot_check(monkeypatch):
         raise OSError("MySQL down")
 
     monkeypatch.setattr(db, "claim_trace", down)
-    page.scan("select", "AB12TR-S1")
+    page.scan("select", lbl("261023I1G1A0000002"))
     assert not page.ctl.sent and "needs the database" in page.status[-1]

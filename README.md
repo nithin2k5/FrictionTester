@@ -74,8 +74,8 @@ MT needs `mt_parallel_verified`; results stay INCOMPLETE until `measurement.judg
 - **Next part**: once an OK / NG part is confirmed saved, the panels, graphs and scan boxes clear
   and the status asks for the next part of the same model; INCOMPLETE / ABORTED parts stay on
   screen so their reasons can be read.
-- **Labels**: `test.scan.formats` (`{ALC}{MODEL}{TRACE}`, `{ALC}{TRACE}`, `{MODEL}{TRACE}`); the
-  traceability code must be new (`TBL_SCANS`, `test.scan.unique_trace`).
+- **Labels**: the model's part number and ALC code must be on the label; the `T` field is the
+  traceability code, which must be new (`TBL_SCANS`, `test.scan.unique_trace`).
 - Log: `<Saved to>/plc_events_YYYYMMDD.log`.
 
 Settings from earlier versions are migrated on load (kept; changes listed under `"migrated"`).
@@ -166,8 +166,9 @@ Load a model with **Model Change** (its Type, MT or AT, comes from Model Setting
 - **MT** — scan **one** label → SELECT and SHIFT CABLE tests run **at the same time** → part
   complete when both finish (the label is recorded in both boxes).
 
-A label is accepted only if it belongs to the loaded model (its ALC code and/or model number,
-`test.scan.formats`) and its **traceability code** was never tested before (`TBL_SCANS`; refused
+A label (ISO 15434 2D code: `[)>` `06`, `V` supplier, `P` part number, `S` ALC code, `T`
+traceability code, `C` values) is accepted only if it holds the loaded model's **part number and ALC
+code** (case, dashes and spaces ignored) and its **traceability code** (the `T` field) was never tested before (`TBL_SCANS`; refused
 whatever the earlier result was). Labels print only when both cables are OK: AT prints two (SELECT,
 SHIFT - each cable has its own label and code) after the SHIFT test; MT one label for both cables.
 

@@ -12,7 +12,8 @@ SETTINGS_FILE = Path(__file__).resolve().parent.parent / "settings.json"
 # 7 = NI card load cells scaled 10 kgf/V (measured on the machine against the serial indicator).
 # 9 = drive lamps (Servo / Drive OK / Origin) re-read from the drive that moves each cable.
 # 11 = a test starts only from a scanned label (skip_scan off), traceability codes unique.
-SETTINGS_VERSION = 11
+# 12 = labels: ISO 15434 2D code, part number + ALC code checked, T field = traceability code.
+SETTINGS_VERSION = 12
 
 LOADCELL_KGF_PER_V = 10.0      # indicator analogue output on the NI card: ~0.197 V at 1.97 kgf
 LVDT_MM_PER_V = 10.0           # LVDT output on the NI card: 10 V over 100 mm
@@ -86,14 +87,13 @@ DEFAULT_SETTINGS = {
         # true = RUN starts the test without scanning labels (bench use only: no label
         # check, no traceability; AT: press RUN again for the SHIFT stage).
         "skip_scan": False,
-        # Scanned labels (friction_tester/label_scan.py). formats: the label layouts, tried in
-        # order - {ALC} / {MODEL} / {PART} must match the loaded model, {TRACE} is the
-        # traceability code, which must never have been tested before (TBL_SCANS).
+        # Scanned labels (friction_tester/label_scan.py): the label must hold the loaded
+        # model's part number and ALC code; its T field is the traceability code, which must
+        # never have been tested before (TBL_SCANS).
         # unique_trace false = skip that check (no database needed for it).
-        "scan": {"formats": ["{ALC}{MODEL}{TRACE}", "{ALC}{TRACE}", "{MODEL}{TRACE}"],
-                 "unique_trace": True},
+        "scan": {"unique_trace": True},
         "model_type": "",          # MT or AT of the loaded model (set by Model Change)
-        "part_number": "",         # part number of the loaded model ({PART} in a label format)
+        "part_number": "",         # part number of the loaded model (checked on the label)
         # Label printing: an OK part prints the loaded model's PRN Template (Model Settings)
         # as a RAW job on this Windows printer. Blank template = no label.
         "printer_name": "FTM_PRINTER",
@@ -417,6 +417,12 @@ def migrate(loaded):
             t["skip_scan"] = False
             t.pop("label_rule", None)        # replaced by test.scan.formats
         loaded["settings_version"] = 11
+    if version < 12:
+        scan = (loaded.get("test") or {}).get("scan")
+        if isinstance(scan, dict) and scan.pop("formats", None) is not None:
+            notes.append("test.scan.formats removed: a label is checked for the model's part number "
+                         "and ALC code, its T field is the traceability code")
+        loaded["settings_version"] = 12
     if notes:
         loaded["migrated"] = notes
     return loaded
