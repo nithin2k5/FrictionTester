@@ -13,7 +13,8 @@ SETTINGS_FILE = Path(__file__).resolve().parent.parent / "settings.json"
 # 9 = drive lamps (Servo / Drive OK / Origin) re-read from the drive that moves each cable.
 # 11 = a test starts only from a scanned label (skip_scan off), traceability codes unique.
 # 12 = labels: ISO 15434 2D code, part number + ALC code checked, T field = traceability code.
-SETTINGS_VERSION = 12
+# 13 = traceability uniqueness check (test.scan.unique_trace) turned off for now.
+SETTINGS_VERSION = 13
 
 LOADCELL_KGF_PER_V = 10.0      # indicator analogue output on the NI card: ~0.197 V at 1.97 kgf
 LVDT_MM_PER_V = 10.0           # LVDT output on the NI card: 10 V over 100 mm
@@ -91,7 +92,8 @@ DEFAULT_SETTINGS = {
         # model's part number and ALC code; its T field is the traceability code, which must
         # never have been tested before (TBL_SCANS).
         # unique_trace false = skip that check (no database needed for it).
-        "scan": {"unique_trace": True},
+        # TEMPORARILY false (settings v13): labels are not checked against TBL_SCANS.
+        "scan": {"unique_trace": False},
         "model_type": "",          # MT or AT of the loaded model (set by Model Change)
         "part_number": "",         # part number of the loaded model (checked on the label)
         # Label printing: an OK part prints the loaded model's PRN Template (Model Settings)
@@ -423,6 +425,12 @@ def migrate(loaded):
             notes.append("test.scan.formats removed: a label is checked for the model's part number "
                          "and ALC code, its T field is the traceability code")
         loaded["settings_version"] = 12
+    if version < 13:
+        scan = (loaded.get("test") or {}).get("scan")
+        if isinstance(scan, dict) and scan.get("unique_trace", True):
+            notes.append("test.scan.unique_trace turned off for now: a traceability code may be tested again")
+            scan["unique_trace"] = False
+        loaded["settings_version"] = 13
     if notes:
         loaded["migrated"] = notes
     return loaded

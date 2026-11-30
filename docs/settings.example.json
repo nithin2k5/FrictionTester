@@ -74,7 +74,7 @@
     },
     "skip_scan": false,
     "scan": {
-      "unique_trace": true
+      "unique_trace": false
     },
     "model_type": "",
     "part_number": "",

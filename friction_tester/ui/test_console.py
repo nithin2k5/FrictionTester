@@ -2278,7 +2278,7 @@ class TestConsolePage(tk.Frame):
             self.scan_entries[key].delete(0, "end")
             self._set_status("Label rejected: the other cable's label", theme.FAIL, hold=6)
             return
-        if (self.settings["test"].get("scan") or {}).get("unique_trace", True):
+        if (self.settings["test"].get("scan") or {}).get("unique_trace", False):
             self._claim_scan(key, label, parsed)
         else:
             self._log_scan(key, label, parsed["trace"], "accepted (uniqueness not checked)")
