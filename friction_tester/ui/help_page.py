@@ -278,7 +278,8 @@ CHAPTERS = [
     ("kv", [
         ("Box full", "\"Lot quantity reached!\" - press OK to print the lot label on LOTPRINTER "
                      "(Escape closes it without a label)."),
-        ("Print lot label", "The check box on the Lot card turns the lot label off or on."),
+        ("Print lot label", "The check box on the Lot card turns the lot label off or on (sign-in needed)."),
+        ("SCAN ON / OFF", "The check box on the Scan Result card: OFF = RUN starts a part without labels (sign-in needed)."),
         ("Box not full", "Changing the model, leaving the Test Console or closing the program asks "
                          "first. The box's label can be printed later: Report page, type the model in "
                          "the Model filter and the BOX QTY, then PRINT BATCH LABEL."),

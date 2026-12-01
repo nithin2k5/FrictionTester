@@ -40,6 +40,7 @@ from ..plc import pc_profile as pp
 NO_DATA = "—"      # shown for a value that was not measured (a measured zero shows 0)
 
 
+TESTING = "TESTING..."     # the OK / NG box while a cable is being tested
 VALUE_FG = "#0b3a75"     # measured values (dark blue, ISA-101: values stand out from labels)
 FIELD_BG = T.L_SUNKEN
 PULL_COLOR = "#1565c0"
@@ -939,7 +940,7 @@ class TestConsolePage(tk.Frame):
                 if self.sampler is not None:
                     self.sampler.captures.pop(ev[1], None)     # the previous part's strokes
                 self.panels[n].reset_results()
-                self.panels[n].judge.config(text="TEST", fg=theme.BUSY)
+                self.panels[n].judge.config(text=TESTING, fg=theme.UPDATE)
             elif kind == "axis_result":
                 n = [k for k, _t, _s in self.SIDES].index(ev[1])
                 self.panels[n].show_pc_result(ev[2], f"Source: {pp.PROFILE_TITLE}")
@@ -1110,18 +1111,13 @@ class TestConsolePage(tk.Frame):
         self.after(15000, self._retry_saves)
 
     def _prepare_next_part(self, record):
-        """Both cables of an OK / NG part are logged (database confirmed): clear the results,
-        graphs and labels so the console is ready for the next part of the same model. The
-        verdict stays in the status line and the counters; INCOMPLETE / ABORTED parts are
-        not cleared, so their reasons stay on screen."""
+        """Both cables of an OK / NG part are logged (database confirmed): clear the label
+        boxes so the console is ready for the next part of the same model. The results,
+        graphs and OK / NG stay on screen until the next part starts (after its labels are
+        scanned - axis_started clears them)."""
         if self._flow not in ("idle", "scan_both") or self._scanned or \
                 (self.ctl is not None and self.ctl.part is not None):
             return                               # a new part already started: leave its screen alone
-        if self.sampler is not None:
-            for key, _t, _s in self.SIDES:
-                self.sampler.captures.pop(key, None)
-        for panel in self.panels:
-            panel.reset_results()
         for e in self.scan_entries.values():
             e.delete(0, "end")
         model = self.settings["test"]["select"].get("model") or "the model"
@@ -1255,7 +1251,7 @@ class TestConsolePage(tk.Frame):
     def clear_panels(self, indices):
         for i in indices:
             self.panels[i].reset_results()
-            self.panels[i].judge.config(text="TEST", fg=theme.BUSY)
+            self.panels[i].judge.config(text=TESTING, fg=theme.UPDATE)
 
     def show_cycle(self, stage, assignments, ev):
         meas = ev.data.get("measurements")
@@ -1330,7 +1326,20 @@ class TestConsolePage(tk.Frame):
         qty = self.counters.get("target", 0)
         return f"{self._box_count()}/{qty}" if qty > 0 else str(self._box_count())
 
+    def _switch_allowed(self, var, what):
+        """A Test Console switch changes only after a sign-in (Admin page users or the
+        recovery account). Cancel or a failed sign-in puts the checkbox back."""
+        from .login import ask_login
+        want = bool(var.get())
+        if ask_login(self, "Test Console", f"{what}: {'ON' if want else 'OFF'}"):
+            return True
+        var.set(not want)
+        self._set_status(f"{what} not changed: sign-in cancelled", theme.BUSY, hold=4)
+        return False
+
     def _toggle_lot_label(self):
+        if not self._switch_allowed(self.lot_label_var, "Print lot label"):
+            return
         want = bool(self.lot_label_var.get())
         self.settings["test"]["lot_label_enabled"] = want
         save_settings(self.settings)
@@ -1775,7 +1784,7 @@ class TestConsolePage(tk.Frame):
         self.progress = tk.Canvas(prow, height=8, bg=self.TILE, highlightthickness=0)
         self.progress.pack(side="left", fill="x", expand=True)
         self.progress.bind("<Configure>", lambda _e: self._draw_progress())
-        # Not behind a login (as in FeederCable): whether a box gets its label is the packer's call.
+        # Changing it needs a sign-in (_switch_allowed).
         self.lot_label_var = tk.BooleanVar(value=bool(self.settings["test"].get("lot_label_enabled", True)))
         tk.Checkbutton(body, text="Print lot label", variable=self.lot_label_var, command=self._toggle_lot_label,
                        bg=self.CARD, fg=theme.MUTED, activebackground=self.CARD, selectcolor=self.TILE,
@@ -2555,6 +2564,12 @@ class TestConsolePage(tk.Frame):
             self.scan_var.set(not want_scan)
             self._set_status(f"Scan mode not changed: {why} - finish or STOP it first", theme.BUSY, hold=5)
             return
+        if not self._switch_allowed(self.scan_var, "Label scan"):
+            return
+        if self._busy_for_scan_switch():       # a part started while the sign-in was open
+            self.scan_var.set(not want_scan)
+            self._set_status("Scan mode not changed: a part started - finish or STOP it first", theme.BUSY, hold=5)
+            return
         skip = not want_scan
         self.settings["test"]["skip_scan"] = skip
         save_settings(self.settings)
@@ -2620,7 +2635,7 @@ class TestConsolePage(tk.Frame):
         self._stop_event.set()
         self._pending.clear()
         for p in self.panels:
-            if p.judge.cget("text") == "TEST":
+            if p.judge.cget("text") == TESTING:
                 p.judge.config(text="– – –", fg=T.L_TEXT_3)
         self._set_flow("idle")
         self._set_status("Test stopped", theme.BUSY)
@@ -2802,7 +2817,7 @@ class TestConsolePage(tk.Frame):
         if self._uses_test_run(cables):
             for n in cables:
                 self.panels[n].reset_results()
-                self.panels[n].judge.config(text="TEST", fg=theme.BUSY)
+                self.panels[n].judge.config(text=TESTING, fg=theme.UPDATE)
             self._run_machine_cycle(cables)
             return
         for n in cables:
@@ -2810,7 +2825,7 @@ class TestConsolePage(tk.Frame):
                 return
             panel = self.panels[n]
             panel.reset_results()
-            panel.judge.config(text="TEST", fg=theme.BUSY)
+            panel.judge.config(text=TESTING, fg=theme.UPDATE)
             self._run_cable_test(n)
 
     def _run_cable_test(self, n):
@@ -2944,7 +2959,7 @@ class TestConsolePage(tk.Frame):
         panel = self.panels[n]
         if panel.last_ok is not None:          # a result was measured for this cable
             self.record_result(n, panel.last_ok)
-        elif panel.judge.cget("text") == "TEST":
+        elif panel.judge.cget("text") == TESTING:
             panel.judge.config(text="DONE", fg=theme.MUTED)
         if self._flow == "at_run_select":
             self._set_flow("at_scan_shift")
@@ -2966,7 +2981,7 @@ class TestConsolePage(tk.Frame):
         self._stop_event.set()
         self._pending.clear()
         for p in self.panels:
-            if p.judge.cget("text") == "TEST":
+            if p.judge.cget("text") == TESTING:
                 p.judge.config(text="– – –", fg=T.L_TEXT_3)
         self._set_flow("idle")
         self._set_status(message, theme.FAIL, hold=15)

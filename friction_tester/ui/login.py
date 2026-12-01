@@ -110,3 +110,82 @@ class LoginScreen(tk.Frame):
 
     def cancel(self):
         self.on_cancel()
+
+
+class LoginDialog(tk.Toplevel):
+    """A small modal sign-in for one protected action on an open page (a Test Console
+    switch). ok is True after a valid login; every attempt is recorded under `page`."""
+
+    def __init__(self, master, page, action):
+        super().__init__(master, bg=CARD_BG)
+        self.page, self.ok = page, False
+        self.title("Sign in")
+        self.resizable(False, False)
+        self.transient(master.winfo_toplevel())
+        tk.Frame(self, bg=theme.L_PRIMARY, height=4).pack(fill="x")
+        inner = tk.Frame(self, bg=CARD_BG)
+        inner.pack(padx=28, pady=(18, 20))
+        tk.Label(inner, text="Sign in required", bg=CARD_BG, fg=theme.L_TEXT,
+                 font=(theme.FONT, 14, "bold")).pack(anchor="w")
+        tk.Label(inner, text=action, bg=CARD_BG, fg=LABEL_FG, font=(theme.FONT, 10), justify="left",
+                 wraplength=320).pack(anchor="w", pady=(2, 14))
+        self.ent_id = self._field(inner, "USER ID")
+        self.ent_pw = self._field(inner, "PASSWORD", show="●")
+        self.error = tk.Label(inner, text="", bg=CARD_BG, fg=ERROR_FG, font=(theme.FONT, 9), anchor="w",
+                              wraplength=320, justify="left")
+        self.error.pack(fill="x", pady=(0, 8))
+        btns = tk.Frame(inner, bg=CARD_BG)
+        btns.pack(fill="x")
+        tk.Button(btns, text="SIGN IN", command=self.submit, bg=theme.L_PRIMARY, fg="white",
+                  activebackground=theme.L_PRIMARY_DK, activeforeground="white", bd=0, padx=18, pady=6,
+                  font=(theme.FONT, 10, "bold"), cursor="hand2").pack(side="right")
+        tk.Button(btns, text="Cancel", command=self.destroy, bg=CARD_BG, fg=LABEL_FG, activebackground=CARD_BG,
+                  bd=0, padx=12, font=(theme.FONT, 10), cursor="hand2").pack(side="right", padx=(0, 6))
+        for e in (self.ent_id, self.ent_pw):
+            e.bind("<Return>", lambda _e: self.submit())
+            e.bind("<Escape>", lambda _e: self.destroy())
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.update_idletasks()
+        top = master.winfo_toplevel()
+        x = top.winfo_rootx() + max(0, (top.winfo_width() - self.winfo_reqwidth()) // 2)
+        y = top.winfo_rooty() + max(0, (top.winfo_height() - self.winfo_reqheight()) // 3)
+        self.geometry(f"+{x}+{y}")
+        self.ent_id.focus_set()
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass
+
+    def _field(self, parent, label, show=""):
+        tk.Label(parent, text=label, bg=CARD_BG, fg=LABEL_FG, font=(theme.FONT, 8, "bold")).pack(anchor="w")
+        box = tk.Frame(parent, bg=FIELD_BG, highlightbackground=FIELD_EDGE, highlightcolor=FOCUS,
+                       highlightthickness=1)
+        box.pack(fill="x", pady=(3, 10))
+        e = tk.Entry(box, bg=FIELD_BG, fg=theme.L_TEXT, insertbackground=theme.L_TEXT, relief="flat", bd=0,
+                     font=(theme.FONT, 11), width=28, show=show)
+        e.pack(fill="x", padx=8, ipady=5)
+        e.bind("<Key>", lambda _e: self.error.config(text=""), add="+")
+        return e
+
+    def submit(self):
+        if not self.ent_id.get().strip():
+            self.error.config(text="Enter your user ID.")
+            self.ent_id.focus_set()
+            return
+        self.error.config(text="Checking…", fg=LABEL_FG)
+        self.update_idletasks()
+        ok, _name, message = auth.login(self.page, self.ent_id.get(), self.ent_pw.get())
+        if ok:
+            self.ok = True
+            self.destroy()
+        else:
+            self.error.config(text=message, fg=ERROR_FG)
+            self.ent_pw.delete(0, "end")
+            self.ent_pw.focus_set()
+
+
+def ask_login(master, page, action):
+    """Modal sign-in; True after a valid login, False on Cancel / close."""
+    dlg = LoginDialog(master, page, action)
+    master.wait_window(dlg)
+    return dlg.ok

@@ -232,7 +232,8 @@ label is never read as a part label.
   nothing is carried over. A batch is numbered on its first part.
 - Box full: a modal **"Lot quantity reached!"** dialog. **OK** (Enter / space) prints the lot label;
   Escape or the window X does not (logged). The panel keeps showing the full box until the next part.
-- **Print lot label** (Lot card) switches the lot label off / on (saved, no login).
+- **Print lot label** (Lot card) switches the lot label off / on (saved; needs a sign-in).
+- **SCAN ON / OFF** (Scan Result card): OFF lets RUN start a part without labels and enables RUN / STOP (saved; needs a sign-in, only between parts).
 - A Model Change, leaving the Test Console or closing the program with a part-filled box asks first.
 - **Report page - PRINT BATCH LABEL**: for a box left part-filled. Type one model in the Model filter
   and the BOX QTY; the label takes the model's part number / ALC and the lot of its newest OK part in

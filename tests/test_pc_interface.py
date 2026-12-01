@@ -1663,10 +1663,10 @@ def _check_report_page(stored, curve, row):
         root.destroy()
 
 
-def test_console_clears_after_both_cables_are_logged():
-    """An OK / NG part saved to the database: results, graphs and labels are cleared for the
-    next part of the same model; a part already running is left alone (INCOMPLETE / ABORTED parts
-    never get here: only OK / NG saves call _prepare_next_part)."""
+def test_console_keeps_results_after_both_cables_are_logged():
+    """An OK / NG part saved to the database: the label boxes are cleared for the next part of
+    the same model, but the results, graphs and OK / NG stay on screen until the next part starts
+    (after its labels are scanned); a part already running is left alone."""
     import copy
     import tkinter as tk
     from types import SimpleNamespace
@@ -1703,9 +1703,9 @@ def test_console_clears_after_both_cables_are_logged():
         page.ctl.part = None
         page._prepare_next_part({"verdict": "OK"})
         for p in page.panels:
-            assert p.res["max"]["text"] == tc.NO_DATA and p.plot.series["PULL"]["x"] == []
-            assert p.judge["text"] != "OK"
-        assert not page.sampler.captures and page.scan_entries["select"].get() == ""
+            assert p.res["max"]["text"] == "0.45" and p.plot.series["PULL"]["x"] != []
+            assert p.judge["text"] == "OK"
+        assert page.sampler.captures and page.scan_entries["select"].get() == ""
         assert "ready for the next 0705CAJ00511N part" in page.status["text"]
     finally:
         root.destroy()
