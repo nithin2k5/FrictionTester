@@ -400,6 +400,7 @@ class CableRoutine:
         self.step = 0
         self.op = None
         self.capture = None
+        self.defer_since = None         # waiting for a fresh poll before the next request
         self.read_errors = set()        # why force reads failed during this routine
         self.strokes = []
         self.evidence = []
@@ -1273,15 +1274,20 @@ class PcController:
                 self._swap_step(r, r.plan[r.step], snap, now)
             elif r.state == "ready":
                 kind = r.plan[r.step]
+                if self._wait_fresh(r, kind):
+                    return
                 op = make_op(r.axis, kind, test_id=r.test_id, timeouts=self.timeouts, log=self.log,
                              completion=self._completion())
-                if kind in ("pull", "push"):              # acquisition armed before the request
+                if kind in ("pull", "push") and r.capture is None:   # acquisition armed before the request
                     r.capture = self.sampler.start(r.axis, kind, r.test_id, len(r.strokes) + (kind == "pull"))
                     z = getattr(r.capture, "zero", None)
                     if z:
                         self.log.log("ZERO", f"{pp.AXIS_NAME[r.axis]}: "
                                      + ", ".join(f"{k} {v:+.3f}" for k, v in z["zero"].items()),
                                      test=r.test_id, notes="; ".join(z["notes"]) or "-")
+                    if self._wait_fresh(r, kind):          # zeroing took the snapshot past freshness
+                        return
+                r.defer_since = None
                 why = self._start_op(op, now)
                 if why:
                     self._fail_routine(r, f"{op.name} not started: {why}")
@@ -1311,6 +1317,24 @@ class PcController:
         if r.state in ("done", "failed"):
             del self.routines[r.axis]
             self._routine_finished(r)
+
+    def _wait_fresh(self, r, kind):
+        """True: leave this request for the next poll. One poll handles both axes in turn,
+        so with SELECT + SHIFT together the first axis's loadcell zero and command write
+        can age the snapshot past `freshness` before the second axis gets its turn - a
+        fresh read is one poll away, so wait for it instead of failing the part. Only a
+        snapshot that stays stale for `stale_wait` seconds (default 3 x freshness) lets
+        the request go ahead and be refused by _can_move()."""
+        age = self._status_age()
+        fresh = float(self.timeouts.get("freshness", 1.0))
+        if not self.connected or age is None or age <= fresh:
+            return False
+        t = self.clock()
+        if r.defer_since is None:
+            r.defer_since = t
+            self.log.log("WAIT", f"{pp.AXIS_NAME[r.axis]} {kind.upper()}: status {age:.1f} s old - "
+                         "request held for the next poll", test=r.test_id)
+        return t - r.defer_since < float(self.timeouts.get("stale_wait", 3 * fresh))
 
     def _routine_finished(self, r):
         part = self.part

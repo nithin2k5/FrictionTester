@@ -280,6 +280,30 @@ def test_at_part_order_and_one_result():
     assert r.requests_clear()
 
 
+def test_slow_zero_on_both_axes_waits_for_a_fresh_poll():
+    """SELECT + SHIFT together: each axis's loadcell zero takes 0.7 s inside one poll, so the
+    second axis would see a 1.4 s old snapshot. It waits for the next poll instead of
+    latching a 'PLC status is stale' fault, and the part is OK."""
+    r = Rig()
+    r.confirm_params()
+    start = r.sampler.start
+
+    def slow_start(axis, kind, test_id, stroke_no):
+        if kind == "pull":
+            r.clock.t += 0.7
+        return start(axis, kind, test_id, stroke_no)
+
+    r.sampler.start = slow_start
+    r.run_part("AT")
+    parts = r.parts()
+    assert len(parts) == 1 and parts[0]["verdict"] == "OK", parts[0].get("reasons")
+    assert r.ctl.fault is None
+    assert not any("stale" in m for m in r.messages())
+    for axis in pp.AXES:
+        assert r.sim.starts[axis]["pull"] == 1
+        assert sum(1 for c in r.sampler.captures if c[0] == axis and c[1] == "pull") == 1   # zeroed once
+
+
 def test_stop_while_going_to_origin_rewrites_the_parameters():
     """STOP between the Measurement-start-0 write and its restore: the model's real
     parameters are written again, and RUN waits for them to be confirmed."""
