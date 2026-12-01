@@ -16,7 +16,8 @@ import os
 import threading
 import tkinter as tk
 from decimal import Decimal
-from tkinter import messagebox, ttk
+from tkinter import ttk
+from . import alert as messagebox
 
 from . import theme as T
 from .theme import light as theme      # light industrial theme

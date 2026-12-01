@@ -5,12 +5,13 @@ import os
 import signal
 import sys
 import tkinter as tk
-from tkinter import messagebox
 
 from friction_tester import console_log, single_instance
 from friction_tester.config import load_settings
 from friction_tester.devices import Loadcell, NIDaq, XGBPlc
 from friction_tester.ui import App
+from friction_tester.ui import alert as messagebox
+from friction_tester.ui.alert import Tri
 
 
 def main():
@@ -19,11 +20,14 @@ def main():
         r = tk.Tk()
         r.withdraw()
         messagebox.showerror(
-            "Friction Tester",
-            "Friction Tester is already running.\n\n"
-            "Use the open window (check the taskbar). If no window is visible, an earlier copy is "
-            "stuck in the background holding the COM ports: open Task Manager → Details, end "
-            "python.exe / pythonw.exe, then start the app again.")
+            Tri("Friction Tester", "Friction Tester", "Friction Tester"),
+            Tri("Friction Tester is already running. Use the open window (check the taskbar).",
+                "Friction Tester ஏற்கனவே இயங்குகிறது. திறந்துள்ள சாளரத்தைப் பயன்படுத்தவும் "
+                "(டாஸ்க்பாரைப் பார்க்கவும்).",
+                "Friction Tester पहले से चल रहा है। खुली हुई विंडो इस्तेमाल करें (टास्कबार देखें)।",
+                "If no window is visible, an earlier copy is stuck in the background holding the COM "
+                "ports: open Task Manager → Details, end python.exe / pythonw.exe, then start the app "
+                "again."), parent=r)
         r.destroy()
         return
 

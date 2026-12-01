@@ -21,13 +21,15 @@ import os
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 import copy
 import csv
 import queue as _queue
 
+from . import alert as messagebox
 from . import theme as T
+from .alert import Tri
 from .theme import light as theme      # light industrial theme
 from ..console_log import channel
 from .plot import LoadStrokePlot
@@ -66,6 +68,10 @@ def evaluate(pulls, pushes, load_min, load_max):
     ok = bool(values) and load_min <= mean <= load_max
     return {"pull_mean": pull_mean, "push_mean": push_mean, "mean": mean,
             "max": max(values) if values else 0.0, "ok": ok}
+
+
+_SCREEN_SAVE = Tri("Screen Save", "திரை சேமிப்பு", "स्क्रीन सेव")
+_WRONG_LABEL = Tri("Wrong label", "தவறான லேபிள்", "गलत लेबल")
 
 
 def _font(size, bold=False):
@@ -516,7 +522,12 @@ class CablePanel(tk.Frame):
         if self._gerr == cap.test_id:
             return
         self._gerr = cap.test_id
-        self.after_idle(lambda: messagebox.showerror("LVDT", f"{self.title}: {text}", parent=self))
+        self.after_idle(lambda: messagebox.showerror(
+            Tri("LVDT error", "LVDT பிழை", "LVDT त्रुटि"),
+            Tri("The LVDT stroke could not be read for this test. Check the LVDT, then test again.",
+                "இந்த சோதனைக்கு LVDT அளவீட்டைப் படிக்க முடியவில்லை. LVDT-ஐச் சரிபார்த்து, மீண்டும் சோதிக்கவும்.",
+                "इस टेस्ट के लिए LVDT स्ट्रोक नहीं पढ़ा जा सका। LVDT जाँचें, फिर दोबारा टेस्ट करें।",
+                f"{self.title}: {text}"), parent=self))
 
     def set_source(self, text):
         self.source_lbl.config(text=text)
@@ -634,7 +645,9 @@ class CablePanel(tk.Frame):
         try:
             from PIL import ImageGrab
         except ImportError:
-            messagebox.showerror("Screen Save", "Pillow is not installed (pip install pillow).", parent=self)
+            messagebox.showerror(_SCREEN_SAVE, Tri("The screen could not be saved.", "திரையைச் சேமிக்க முடியவில்லை.",
+                                                   "स्क्रीन सेव नहीं हो सकी।",
+                                                   "Pillow is not installed (pip install pillow)."), parent=self)
             return
         self.update_idletasks()
         # Tk reports logical pixels; the grab is in physical pixels. Scale by
@@ -646,7 +659,8 @@ class CablePanel(tk.Frame):
         os.makedirs(SCREENSHOT_DIR, exist_ok=True)
         path = os.path.join(SCREENSHOT_DIR, datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + ".png")
         full.crop(box).save(path)
-        messagebox.showinfo("Screen Save", f"Saved:\n{path}", parent=self)
+        messagebox.showinfo(_SCREEN_SAVE, Tri("Screen saved.", "திரை சேமிக்கப்பட்டது.", "स्क्रीन सेव हो गई।",
+                                              path), parent=self)
 
 
 class TestConsolePage(tk.Frame):
@@ -868,21 +882,33 @@ class TestConsolePage(tk.Frame):
         self._close_homing_popup()
         top = tk.Toplevel(self)
         top.title("Going to origin")
-        top.configure(bg=theme.PANEL)
+        band = "#1565c0"
+        top.configure(bg=band, padx=8, pady=8)               # thick coloured frame, like the alerts
         top.resizable(False, False)
         top.transient(self.winfo_toplevel())
         top.protocol("WM_DELETE_WINDOW", lambda: None)        # cannot be closed while homing
-        tk.Label(top, text="Going to origin", bg=theme.PANEL, fg=T.L_TEXT,
-                 font=_font(14, True)).pack(padx=30, pady=(20, 6))
-        tk.Label(top, text=f"{' and '.join(axes)} moving to the home position (P2).\n"
-                           "Please wait - the console is locked until homing is complete.",
-                 bg=theme.PANEL, fg=T.L_TEXT_2, font=_font(10), justify="center").pack(padx=30)
-        bar = ttk.Progressbar(top, mode="indeterminate", length=280)
-        bar.pack(padx=30, pady=14)
+        indic = messagebox._indic_font(top)
+        head = tk.Frame(top, bg=band)
+        head.pack(fill="x")
+        for text, font in (("GOING TO ORIGIN", _font(24, True)), ("முகப்பு நிலைக்குச் செல்கிறது", (indic, 19, "bold")),
+                           ("ओरिजिन पर जा रहा है", (indic, 19, "bold"))):
+            tk.Label(head, text=text, bg=band, fg="white", font=font).pack(padx=30)
+        body = tk.Frame(top, bg=theme.PANEL)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text=f"{' and '.join(axes)} → P2", bg=theme.PANEL, fg=T.L_TEXT,
+                 font=_font(18, True)).pack(padx=30, pady=(16, 6))
+        for text, font in (("Please wait - the console is locked until homing is complete.", _font(16, True)),
+                           ("காத்திருக்கவும் - முகப்பு நிலை முடியும் வரை கன்சோல் பூட்டப்பட்டுள்ளது.",
+                            (indic, 15, "bold")),
+                           ("कृपया प्रतीक्षा करें - होमिंग पूरी होने तक कंसोल लॉक है।", (indic, 15, "bold"))):
+            tk.Label(body, text=text, bg=theme.PANEL, fg=T.L_TEXT, font=font, justify="center",
+                     wraplength=720).pack(padx=30, pady=2)
+        bar = ttk.Progressbar(body, mode="indeterminate", length=480)
+        bar.pack(padx=30, pady=16)
         bar.start(12)
-        tk.Button(top, text="STOP", command=self.stop_flow, bg=theme.FAIL, fg="white",
-                  activebackground=theme.FAIL, activeforeground="white", bd=0, padx=24, pady=6,
-                  font=_font(10, True), cursor="hand2").pack(pady=(0, 18))
+        tk.Button(body, text="STOP   /   நிறுத்து   /   रोकें", command=self.stop_flow, bg=theme.FAIL,
+                  fg="white", activebackground=theme.FAIL, activeforeground="white", bd=0, padx=36, pady=12,
+                  font=(indic, 18, "bold"), cursor="hand2").pack(pady=(0, 20))
         top.update_idletasks()
         root = self.winfo_toplevel()
         x = root.winfo_rootx() + (root.winfo_width() - top.winfo_reqwidth()) // 2
@@ -910,7 +936,11 @@ class TestConsolePage(tk.Frame):
         elif ok is False:
             text = "\n".join(messages) or "Homing did not complete"
             self._set_status("Homing did not complete - see the message", theme.FAIL, 10)
-            messagebox.showerror("Going to origin", text, parent=self)
+            messagebox.showerror(
+                Tri("Homing did not complete", "முகப்பு நிலைக்குச் செல்லவில்லை", "होमिंग पूरी नहीं हुई"),
+                Tri("The axes did not reach the origin (home position).",
+                    "அச்சுகள் தொடக்க (முகப்பு) நிலையை அடையவில்லை.",
+                    "एक्सिस ओरिजिन (होम पोज़िशन) तक नहीं पहुँचे।", text), parent=self)
 
     def _pc_info(self):
         t = self.settings["test"]
@@ -1370,13 +1400,20 @@ class TestConsolePage(tk.Frame):
         return f"The box holds {done} of {qty} good parts (batch {self._box['no']})"
 
     def _confirm_short_box(self, detail, go_text):
-        """Ask before a box that is not full is abandoned. True to go ahead."""
+        """Ask before a box that is not full is abandoned. True to go ahead.
+        detail / go_text: (English, Tamil, Hindi)."""
         short = self.short_box()
         if short is None:
             return True
+        end = ("Its parts stay recorded; the box can get a batch label later from the Report page "
+               "(PRINT BATCH LABEL).",
+               "அதன் பாகங்கள் பதிவில் இருக்கும்; பெட்டிக்கான லேபிளைப் பின்னர் Report பக்கத்தில் "
+               "(PRINT BATCH LABEL) அச்சிடலாம்.",
+               "इसके पार्ट रिकॉर्ड में रहेंगे; बॉक्स का बैच लेबल बाद में Report पेज से "
+               "(PRINT BATCH LABEL) प्रिंट किया जा सकता है।")
         return messagebox.askyesno(
-            "Box not full", f"{short}.\n\n{detail}\nIts parts stay recorded; the box can get a batch "
-            f"label later from the Report page (PRINT BATCH LABEL).\n\n{go_text}?",
+            Tri("Box not full", "பெட்டி நிரம்பவில்லை", "बॉक्स पूरा नहीं भरा"),
+            Tri(*(f"{d} {e}\n\n{g}?" for d, e, g in zip(detail, end, go_text)), detail=f"{short}."),
             icon="warning", default="no", parent=self)
 
     def _count_into_box(self, record):
@@ -2158,8 +2195,11 @@ class TestConsolePage(tk.Frame):
         if not self._model_change_allowed():
             self._set_status("Model Change: press STOP first — a test is in progress", theme.BUSY)
             return
-        if not self._confirm_short_box("Changing the model closes this box without a lot label.",
-                                       "Change model"):
+        if not self._confirm_short_box(
+                ("Changing the model closes this box without a lot label.",
+                 "மாடலை மாற்றினால் லாட் லேபிள் இல்லாமல் இந்தப் பெட்டி மூடப்படும்.",
+                 "मॉडल बदलने पर यह बॉक्स बिना लॉट लेबल के बंद हो जाएगा।"),
+                ("Change model", "மாடலை மாற்றவா", "मॉडल बदलें")):
             self._lot_log("Model change cancelled - the box is still open")
             return
         result = {}
@@ -2178,10 +2218,16 @@ class TestConsolePage(tk.Frame):
                 self.after(100, collect)
                 return
             if result["error"] is not None:
-                messagebox.showerror("Model", f"Could not read the model database:\n{result['error']}", parent=self)
+                messagebox.showerror(Tri("Model error", "மாடல் பிழை", "मॉडल त्रुटि"),
+                                     Tri("Could not read the model database.",
+                                         "மாடல் தரவுத்தளத்தைப் படிக்க முடியவில்லை.",
+                                         "मॉडल डेटाबेस नहीं पढ़ा जा सका।", result["error"]), parent=self)
             elif result["row"] is None:
-                messagebox.showerror("Model not found",
-                                     f"Model {model} is not in Model Settings.\nCheck the model number.", parent=self)
+                messagebox.showerror(Tri("Model not found", "மாடல் கிடைக்கவில்லை", "मॉडल नहीं मिला"),
+                                     Tri("This model is not in Model Settings. Check the model number.",
+                                         "இந்த மாடல் Model Settings-இல் இல்லை. மாடல் எண்ணைச் சரிபார்க்கவும்.",
+                                         "यह मॉडल Model Settings में नहीं है। मॉडल नंबर जाँचें।",
+                                         f"Model: {model}"), parent=self)
             else:
                 self._apply_model(result["row"])
 
@@ -2298,9 +2344,12 @@ class TestConsolePage(tk.Frame):
             self.scan_entries[key].delete(0, "end")
             if isinstance(err, db.DuplicateTrace):
                 self._log_scan(key, label, trace, "duplicate")
-                messagebox.showerror("Label already tested",
-                                     "This label's traceability code was tested before - the test is "
-                                     f"not started.\n\nTraceability code: {trace}\n{err}", parent=self)
+                messagebox.showerror(
+                    Tri("Label already tested", "லேபிள் ஏற்கனவே சோதிக்கப்பட்டது", "लेबल पहले ही टेस्ट हो चुका है"),
+                    Tri("This label was tested before. The test is not started.",
+                        "இந்த லேபிள் முன்பே சோதிக்கப்பட்டது. சோதனை தொடங்கப்படவில்லை.",
+                        "यह लेबल पहले टेस्ट हो चुका है। टेस्ट शुरू नहीं हुआ।",
+                        f"Traceability code: {trace}\n{err}"), parent=self)
                 self._set_status(f"Label refused: {err}", theme.FAIL, 8)
             else:
                 self._log_scan(key, label, trace, f"not checked: {err}")
@@ -2462,9 +2511,13 @@ class TestConsolePage(tk.Frame):
         if not getattr(self, "_no_model_popup", False):
             self._no_model_popup = True
             try:
-                messagebox.showwarning("No model loaded",
-                                       "No model is loaded.\n\n"
-                                       "Load a model with Model Change before starting the test.", parent=self)
+                messagebox.showwarning(
+                    Tri("No model loaded", "மாடல் ஏற்றப்படவில்லை", "कोई मॉडल लोड नहीं है"),
+                    Tri("No model is loaded. Load a model with Model Change before starting the test.",
+                        "எந்த மாடலும் ஏற்றப்படவில்லை. சோதனையைத் தொடங்கும் முன் Model Change மூலம் "
+                        "ஒரு மாடலை ஏற்றவும்.",
+                        "कोई मॉडल लोड नहीं है। टेस्ट शुरू करने से पहले Model Change से मॉडल लोड करें।"),
+                    parent=self)
             finally:
                 self._no_model_popup = False
         return False
@@ -2481,9 +2534,11 @@ class TestConsolePage(tk.Frame):
         """RUN needs a Lot Qty. Warn with a pop-up when it is missing."""
         if self.counters.get("target", 0) > 0:
             return True
-        messagebox.showwarning("Lot Qty not set",
-                               "Enter the Lot Qty (how many good parts make one box) before testing.",
-                               parent=self)
+        messagebox.showwarning(
+            Tri("Lot Qty not set", "லாட் அளவு அமைக்கப்படவில்லை", "लॉट मात्रा सेट नहीं है"),
+            Tri("Enter the Lot Qty (how many good parts make one box) before testing.",
+                "சோதிக்கும் முன் Lot Qty-ஐ (ஒரு பெட்டிக்கு எத்தனை நல்ல பாகங்கள்) உள்ளிடவும்.",
+                "टेस्ट से पहले Lot Qty (एक बॉक्स में कितने अच्छे पार्ट) डालें।"), parent=self)
         self.target.focus_set()
         self._set_status("RUN: enter the Lot Qty first", theme.FAIL, hold=6)
         return False
@@ -2497,7 +2552,11 @@ class TestConsolePage(tk.Frame):
                 for panel in self.panels:
                     panel.read_conditions()
             except ValueError as exc:
-                messagebox.showerror("Test Condition", str(exc), parent=self)
+                messagebox.showerror(
+                    Tri("Test Condition", "சோதனை நிபந்தனை", "टेस्ट कंडीशन"),
+                    Tri("A test condition is out of range. Correct it, then press RUN.",
+                        "ஒரு சோதனை நிபந்தனை வரம்புக்கு வெளியே உள்ளது. அதைச் சரிசெய்து, பின் RUN அழுத்தவும்.",
+                        "एक टेस्ट कंडीशन सीमा से बाहर है। उसे ठीक करें, फिर RUN दबाएँ।", exc), parent=self)
                 self._set_status(f"RUN blocked: {exc}", theme.FAIL, hold=6)
                 return
         if self.shared:
@@ -2707,15 +2766,21 @@ class TestConsolePage(tk.Frame):
             return
         except ScanError as exc:
             self._log_scan(key, label, "-", f"rejected: {exc}")
-            messagebox.showerror("Wrong label", "The scanned label is not accepted - the test is not "
-                                 f"started.\n\nScanned: {label}\n{exc}", parent=self)
+            messagebox.showerror(_WRONG_LABEL,
+                                 Tri("The scanned label is not accepted. The test is not started.",
+                                     "ஸ்கேன் செய்த லேபிள் ஏற்கப்படவில்லை. சோதனை தொடங்கப்படவில்லை.",
+                                     "स्कैन किया गया लेबल स्वीकार नहीं हुआ। टेस्ट शुरू नहीं हुआ।",
+                                     f"Scanned: {label}\n{exc}"), parent=self)
             self.scan_entries[key].delete(0, "end")
             self._set_status(f"Label rejected: {exc}", theme.FAIL, hold=6)
             return
         if self._flow == "scan_both" and parsed["trace"] in self._scanned.values():
             self._log_scan(key, label, parsed["trace"], "rejected: the other cable's label")
-            messagebox.showerror("Wrong label", "This is the other cable's label - each cable has its "
-                                 f"own label.\n\nTraceability code: {parsed['trace']}", parent=self)
+            messagebox.showerror(_WRONG_LABEL,
+                                 Tri("This is the other cable's label. Each cable has its own label.",
+                                     "இது மற்ற கேபிளின் லேபிள். ஒவ்வொரு கேபிளுக்கும் தனி லேபிள் உண்டு.",
+                                     "यह दूसरी केबल का लेबल है। हर केबल का अपना लेबल होता है।",
+                                     f"Traceability code: {parsed['trace']}"), parent=self)
             self.scan_entries[key].delete(0, "end")
             self._set_status("Label rejected: the other cable's label", theme.FAIL, hold=6)
             return
@@ -2729,8 +2794,14 @@ class TestConsolePage(tk.Frame):
         """A label scanned while the console is not ready for a part: say why, clear the box."""
         why = self._not_ready_reason() or "the machine is not ready yet (see the status line)"
         self._log_scan(key, label, "-", f"not ready: {why}")
-        messagebox.showwarning("Not ready", f"The label was read, but the test cannot start yet:\n\n{why}"
-                               "\n\nFix this, then scan the SELECT label again.", parent=self)
+        messagebox.showwarning(
+            Tri("Not ready", "தயாராக இல்லை", "तैयार नहीं"),
+            Tri("The label was read, but the test cannot start yet. Fix the problem below, then scan the "
+                "SELECT label again.",
+                "லேபிள் படிக்கப்பட்டது, ஆனால் சோதனை இன்னும் தொடங்க முடியாது. கீழே உள்ள பிரச்சனையைச் "
+                "சரிசெய்து, SELECT லேபிளை மீண்டும் ஸ்கேன் செய்யவும்.",
+                "लेबल पढ़ लिया गया, पर टेस्ट अभी शुरू नहीं हो सकता। नीचे दी गई समस्या ठीक करें, फिर "
+                "SELECT लेबल दोबारा स्कैन करें।", why), parent=self)
         self.scan_entries[key].delete(0, "end")
         self._set_status(f"Label not taken - not ready: {why}", theme.FAIL, hold=10)
 
@@ -2739,14 +2810,22 @@ class TestConsolePage(tk.Frame):
         t = self.settings["test"]
         model = t["select"].get("model") or "-"
         self._log_scan(key, label, "-", f"wrong part: {exc}")
-        lines = [f"WRONG PART SCANNED ({key.upper()} label).", "",
-                 f"This label is not for the loaded model {model} - the test is not started.", ""]
+        lines = []
         names = {"part number": "part", "ALC code": "alc"}
         for name, expected in exc.missing:
             found = exc.on_label.get(names.get(name, ""), "")
             lines.append(f"{name.capitalize()}: expected {expected}" + (f", label has {found}" if found else ""))
-        lines += ["", "Scan the correct part, or load its model (Model Change)."]
-        messagebox.showerror("Wrong part", "\n".join(lines), parent=self)
+        k = key.upper()
+        messagebox.showerror(
+            Tri("Wrong part", "தவறான பாகம்", "गलत पार्ट"),
+            Tri(f"WRONG PART SCANNED ({k} label). This label is not for the loaded model {model}. The test is "
+                "not started. Scan the correct part, or load its model (Model Change).",
+                f"தவறான பாகம் ஸ்கேன் செய்யப்பட்டது ({k} லேபிள்). இந்த லேபிள் ஏற்றப்பட்ட மாடல் {model}-க்கு "
+                "உரியது அல்ல. சோதனை தொடங்கப்படவில்லை. சரியான பாகத்தை ஸ்கேன் செய்யவும், அல்லது அதன் "
+                "மாடலை ஏற்றவும் (Model Change).",
+                f"गलत पार्ट स्कैन हुआ ({k} लेबल)। यह लेबल लोड किए गए मॉडल {model} का नहीं है। टेस्ट शुरू "
+                "नहीं हुआ। सही पार्ट स्कैन करें, या उसका मॉडल लोड करें (Model Change)।",
+                "\n".join(lines)), parent=self)
         self.scan_entries[key].delete(0, "end")
         self._set_status(f"Wrong part scanned - not model {model}", theme.FAIL, hold=8)
         if self._flow == "scan_both":
@@ -3020,8 +3099,14 @@ class TestConsolePage(tk.Frame):
         save_settings(self.settings)
 
     def reset_counts(self, which):
-        label = "today's" if which == "day" else "cumulative"
-        if not messagebox.askyesno("Del", f"Reset the {label} O.K/N.G counts to 0?", parent=self):
+        if which == "day":
+            text = Tri("Reset today's O.K/N.G counts to 0?", "இன்றைய O.K/N.G எண்ணிக்கையை 0 ஆக்கவா?",
+                       "आज की O.K/N.G गिनती 0 करें?")
+        else:
+            text = Tri("Reset the cumulative O.K/N.G counts to 0?", "மொத்த O.K/N.G எண்ணிக்கையை 0 ஆக்கவா?",
+                       "कुल O.K/N.G गिनती 0 करें?")
+        if not messagebox.askyesno(Tri("Reset counts", "எண்ணிக்கையை மீட்டமை", "गिनती रीसेट"), text,
+                                   icon="warning", default="no", parent=self):
             return
         self.counters.update({f"ok_{which}": 0, f"ng_{which}": 0})
         self._show_counters()

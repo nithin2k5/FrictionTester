@@ -4,9 +4,10 @@ import datetime
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox
 
+from . import alert as messagebox
 from . import theme
+from .alert import Tri
 from .comport_page import ComPortPage
 from .contact_page import ContactPage
 from .help_page import HelpPage
@@ -19,6 +20,8 @@ from .vision_page import VisionPage
 
 NAV_IDLE = (theme.NAV_TILE, theme.NAV_FG, theme.NAV_TILE)          # bg, fg, edge
 NAV_ACTIVE = (theme.L_BG, theme.L_PRIMARY, theme.L_PRIMARY)         # the open page: a tab of the work area
+
+_BOX_NOT_FULL = Tri("Box not full", "பெட்டி நிரம்பவில்லை", "बॉक्स पूरा नहीं भरा")
 
 
 class App:
@@ -103,14 +106,22 @@ class App:
         page = self.page if self.page is not None and self.page.winfo_exists() else None
         busy = getattr(page, "test_in_progress", lambda: None)()
         if busy and not confirmed and not messagebox.askyesno(
-                "Close", f"{busy}.\n\nClose the Friction Tester anyway? The part will not be recorded.",
-                icon="warning", parent=self.root):
+                Tri("Close", "மூடு", "बंद करें"),
+                Tri("A test is running. Close the Friction Tester anyway? The part will not be recorded.",
+                    "சோதனை நடந்துகொண்டிருக்கிறது. Friction Tester-ஐ மூடவா? இந்தப் பாகம் பதிவு செய்யப்படாது.",
+                    "टेस्ट चल रहा है। फिर भी Friction Tester बंद करें? यह पार्ट रिकॉर्ड नहीं होगा।",
+                    f"{busy}."), icon="warning", parent=self.root):
             return
         short = getattr(page, "short_box", lambda: None)()
         if short and not confirmed and not messagebox.askyesno(
-                "Box not full", f"{short}.\n\nClosing closes this box without a lot label (it can be printed "
-                "later from the Report page, PRINT BATCH LABEL). Close anyway?",
-                icon="warning", default="no", parent=self.root):
+                _BOX_NOT_FULL,
+                Tri("This box is not full. Closing closes it without a lot label (it can be printed later "
+                    "from the Report page, PRINT BATCH LABEL). Close anyway?",
+                    "இந்தப் பெட்டி நிரம்பவில்லை. மூடினால் லாட் லேபிள் இல்லாமல் பெட்டி மூடப்படும் (பின்னர் "
+                    "Report பக்கத்தில் PRINT BATCH LABEL மூலம் அச்சிடலாம்). மூடவா?",
+                    "यह बॉक्स पूरा नहीं भरा है। बंद करने पर बॉक्स बिना लॉट लेबल के बंद हो जाएगा (बाद में "
+                    "Report पेज से PRINT BATCH LABEL द्वारा प्रिंट कर सकते हैं)। फिर भी बंद करें?",
+                    f"{short}."), icon="warning", default="no", parent=self.root):
             return
         if not confirmed and not self.confirm_leave(check_test=False, check_box=False):   # asked above
             return
@@ -258,22 +269,34 @@ class App:
             return True
         busy = getattr(page, "test_in_progress", lambda: None)() if check_test else None
         if busy and not messagebox.askyesno(
-                "Test in progress", f"{busy}.\n\nLeaving the Test Console stops it and the part will not be "
-                "recorded. Leave anyway?", icon="warning", default="no", parent=self.root):
+                Tri("Test in progress", "சோதனை நடைபெறுகிறது", "टेस्ट चल रहा है"),
+                Tri("Leaving the Test Console stops the test and the part will not be recorded. Leave anyway?",
+                    "Test Console-ஐ விட்டு வெளியேறினால் சோதனை நிறுத்தப்படும், பாகம் பதிவு செய்யப்படாது. "
+                    "வெளியேறவா?",
+                    "Test Console छोड़ने पर टेस्ट रुक जाएगा और पार्ट रिकॉर्ड नहीं होगा। फिर भी छोड़ें?",
+                    f"{busy}."), icon="warning", default="no", parent=self.root):
             return False
         short = getattr(page, "short_box", lambda: None)() if check_box else None
         if short and not messagebox.askyesno(
-                "Box not full", f"{short}.\n\nLeaving the Test Console closes this box without a lot label "
-                "(it can be printed later from the Report page, PRINT BATCH LABEL). Leave anyway?",
-                icon="warning", default="no", parent=self.root):
+                _BOX_NOT_FULL,
+                Tri("This box is not full. Leaving the Test Console closes it without a lot label (it can be "
+                    "printed later from the Report page, PRINT BATCH LABEL). Leave anyway?",
+                    "இந்தப் பெட்டி நிரம்பவில்லை. Test Console-ஐ விட்டு வெளியேறினால் லாட் லேபிள் இல்லாமல் "
+                    "பெட்டி மூடப்படும் (பின்னர் Report பக்கத்தில் PRINT BATCH LABEL மூலம் அச்சிடலாம்). "
+                    "வெளியேறவா?",
+                    "यह बॉक्स पूरा नहीं भरा है। Test Console छोड़ने पर बॉक्स बिना लॉट लेबल के बंद हो जाएगा "
+                    "(बाद में Report पेज से PRINT BATCH LABEL द्वारा प्रिंट कर सकते हैं)। फिर भी छोड़ें?",
+                    f"{short}."), icon="warning", default="no", parent=self.root):
             return False
         if not getattr(page, "unsaved_changes", lambda: False)():
             return True
         return messagebox.askyesno(
-            "Settings not saved",
-            f"{getattr(page, 'UNSAVED_TEXT', 'The settings are not saved.')}\n\n"
-            "Are you sure you want to leave this page? "
-            "The changes will be lost.", icon="warning", default="no", parent=self.root)
+            Tri("Settings not saved", "அமைப்புகள் சேமிக்கப்படவில்லை", "सेटिंग्स सेव नहीं हुईं"),
+            Tri("The changes on this page are not saved. Leave this page? The changes will be lost.",
+                "இந்தப் பக்கத்தின் மாற்றங்கள் சேமிக்கப்படவில்லை. இந்தப் பக்கத்தை விட்டு வெளியேறவா? "
+                "மாற்றங்கள் இழக்கப்படும்.",
+                "इस पेज के बदलाव सेव नहीं हुए हैं। यह पेज छोड़ें? बदलाव खो जाएँगे।",
+                getattr(page, "UNSAVED_TEXT", "")), icon="warning", default="no", parent=self.root)
 
     def load_page(self, page_name):
         if not self.confirm_leave():

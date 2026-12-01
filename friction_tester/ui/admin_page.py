@@ -12,7 +12,8 @@ the current one. Database calls run on a worker thread.
 import datetime
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
+from . import alert as messagebox
 
 from . import theme as T
 from .theme import light as theme      # light industrial theme

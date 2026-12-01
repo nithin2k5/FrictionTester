@@ -11,7 +11,8 @@ anything itself, so what is verified here is exactly what inspect() does.
 import os
 import threading
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog
+from . import alert as messagebox
 
 from . import theme
 
