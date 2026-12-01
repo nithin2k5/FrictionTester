@@ -304,6 +304,39 @@ def test_slow_zero_on_both_axes_waits_for_a_fresh_poll():
         assert sum(1 for c in r.sampler.captures if c[0] == axis and c[1] == "pull") == 1   # zeroed once
 
 
+def test_scan_switch_off_lets_run_start_the_part_without_labels():
+    """SCAN OFF from the console: the armed label wait is dropped and RUN starts the part;
+    SCAN ON again: RUN only arms the label wait."""
+    r = Rig()
+    r.confirm_params()
+    r.ctl.submit("arm", {"model": "M1", "type": "AT", "part_number": "PN1"})
+    r.until(lambda: r.ctl.flow == "scan_both")
+    r.ctl.submit("scan", "select", "SEL-1")
+    r.step()
+    r.ctl.submit("skip_scan", True)
+    r.ctl.submit("arm", None)
+    r.step()
+    assert r.ctl.skip_scan and r.ctl.flow == "idle" and not r.ctl.scans
+    r.ctl.submit("run", dict(INFO, type="AT"))
+    r.until(lambda: r.parts())
+    assert r.parts()[0]["verdict"] == "OK" and r.parts()[0]["counted"]
+    r.until(lambda: r.ctl.flow == "idle" and r.ctl.part is None)
+    r.ctl.submit("skip_scan", False)
+    r.ctl.submit("run", dict(INFO, type="AT"))
+    r.step()
+    assert not r.ctl.skip_scan and r.ctl.flow == "scan_both" and len(r.parts()) == 1
+
+
+def test_scan_switch_refused_while_a_part_runs():
+    r = Rig(skip_scan=True)
+    r.confirm_params()
+    r.ctl.submit("run", dict(INFO, type="AT"))
+    r.until(lambda: r.ctl.part is not None)
+    r.ctl.submit("skip_scan", False)
+    r.step()
+    assert r.ctl.skip_scan and "Scan mode not changed" in r.messages()[-1]
+
+
 def test_stop_while_going_to_origin_rewrites_the_parameters():
     """STOP between the Measurement-start-0 write and its restore: the model's real
     parameters are written again, and RUN waits for them to be confirmed."""

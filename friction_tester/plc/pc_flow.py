@@ -853,6 +853,8 @@ class PcController:
             self._cmd_scan(cmd[1], cmd[2], now, cmd[3] if len(cmd) > 3 else "", cmd[4] if len(cmd) > 4 else None)
         elif kind == "arm":
             self._cmd_arm(cmd[1])
+        elif kind == "skip_scan":
+            self._cmd_skip_scan(bool(cmd[1]))
         elif kind == "stop":
             self._cmd_stop(now)
         elif kind in ("home", "alarm_reset"):
@@ -1087,6 +1089,18 @@ class PcController:
         ready for a part, None when not (no model / target, skip_scan)."""
         self.arm_info = info or None
         if self.arm_info is None and self.flow == "scan_both" and self.part is None:
+            self._drop_scans()
+            self._set_flow("idle")
+
+    def _cmd_skip_scan(self, skip):
+        """SCAN ON / OFF from the Test Console (only between parts). Turning scanning off
+        drops labels already scanned for a part that has not started."""
+        if self.part is not None:
+            self._msg("Scan mode not changed: a part is active", "busy")
+            return
+        self.skip_scan = skip
+        self.log.log("SCAN", "skip_scan " + ("ON - RUN starts the part" if skip else "OFF - labels start the part"))
+        if skip and self.flow == "scan_both":
             self._drop_scans()
             self._set_flow("idle")
 

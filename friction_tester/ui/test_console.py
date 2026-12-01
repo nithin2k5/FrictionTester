@@ -710,6 +710,7 @@ class TestConsolePage(tk.Frame):
 
         self._build_side_panel(body).grid(row=0, column=1, sticky="ns", padx=(8, 0))
         self._show_current_model()
+        self._show_scan_mode()
 
         self.bind("<Destroy>", self._on_destroy)
         self._log_buttons(self)
@@ -1013,8 +1014,9 @@ class TestConsolePage(tk.Frame):
 
     def _show_idle_reason(self):
         """Idle: the flow strip says what the console waits for before the SELECT label."""
-        why = self._not_ready_reason() if self.pc else None
-        text = f"Not ready: {why}" if why else self.FLOW_TEXT["idle"][0]
+        why = self._not_ready_reason() if self.pc and not self._skip_scan() else None
+        text = f"Not ready: {why}" if why else ("Scan OFF · Press RUN" if self._skip_scan()
+                                                 else self.FLOW_TEXT["idle"][0])
         if self.flow_lbl.cget("text") != text:
             self.flow_lbl.config(text=text, fg=theme.FAIL if why else theme.MUTED)
 
@@ -1147,6 +1149,8 @@ class TestConsolePage(tk.Frame):
 
     def _show_pc_status(self, snap, summary):
         self._pc_snap = snap
+        self._pc_summary = summary
+        self._update_ctl_buttons()
         p = summary["params"]
         badge = {"confirmed": theme.PASS, "writing": theme.UPDATE, "pending": theme.BUSY}.get(p["state"], theme.FAIL)
         if snap is None:
@@ -1698,13 +1702,17 @@ class TestConsolePage(tk.Frame):
         # One row: RUN | STOP | ORIGIN
         for col in range(3):
             ctl.columnconfigure(col, weight=1, uniform="ctl")
-        for col, (text, cmd, bg, abg) in enumerate((
-                ("▶ RUN", self.start_flow, theme.PASS, "#256b29"),
-                ("■ STOP", self.stop_flow, theme.FAIL, "#a61f1f"),
-                ("↺ ORIGIN", lambda: self.plc_pulse("move_origin", "Move origin"), T.L_NEUTRAL_BTN, "#4b5560"))):
-            tk.Button(ctl, text=text, command=cmd, bg=bg, fg="white", activebackground=abg, activeforeground="white",
-                      bd=0, pady=7, font=_font(11, True), cursor="hand2").grid(
-                row=1, column=col, sticky="nsew", padx=(0 if col == 0 else 3, 0))
+        self._ctl_btns = {}
+        for col, (name, text, cmd, bg, abg) in enumerate((
+                ("run", "▶ RUN", self.start_flow, theme.PASS, "#256b29"),
+                ("stop", "■ STOP", self.stop_flow, theme.FAIL, "#a61f1f"),
+                ("origin", "↺ ORIGIN", lambda: self.plc_pulse("move_origin", "Move origin"), T.L_NEUTRAL_BTN,
+                 "#4b5560"))):
+            b = tk.Button(ctl, text=text, command=cmd, bg=bg, fg="white", activebackground=abg,
+                          activeforeground="white", disabledforeground="#e8eaed", bd=0, pady=7,
+                          font=_font(11, True), cursor="hand2")
+            b.grid(row=1, column=col, sticky="nsew", padx=(0 if col == 0 else 3, 0))
+            self._ctl_btns[name] = (b, bg)
 
         # ---- Model -----------------------------------------------------
         # The loaded model (name / type) in the box, its part number on the title strip
@@ -1812,7 +1820,15 @@ class TestConsolePage(tk.Frame):
         self.save_dir.pack(fill="x", ipady=2)
 
         # ---- Scan results (barcode scanner input, one per cable) ---------
-        body = self._side_card(side, "Scan Result")
+        def scan_head(head):
+            self.scan_var = tk.BooleanVar(value=not self._skip_scan())
+            self.scan_switch = tk.Checkbutton(
+                head, text="SCAN ON", variable=self.scan_var, command=self._toggle_scan, bg=self.CARD_HEAD,
+                fg=theme.PASS, activebackground=self.CARD_HEAD, selectcolor=self.TILE, font=_font(8, True),
+                bd=0, highlightthickness=0, cursor="hand2")
+            return self.scan_switch
+
+        body = self._side_card(side, "Scan Result", right=scan_head)
         body.columnconfigure(1, weight=1)
         self.scan_entries = {}
         for r, (key, label) in enumerate((("select", "SELECT"), ("shift", "SHIFT"))):
@@ -2361,6 +2377,7 @@ class TestConsolePage(tk.Frame):
             text = f"{mtype} · {text}"
         self.flow_lbl.config(text=text, fg=color)
         self._outline_scan_box()
+        self._update_ctl_buttons()
 
     def _scan_box_expected(self, state=None):
         """The box the operator should scan into next, or None."""
@@ -2511,8 +2528,74 @@ class TestConsolePage(tk.Frame):
         self._set_status(f"{model} ({mtype}): scan the SELECT and SHIFT labels", theme.PASS)
 
     def _skip_scan(self):
-        """Temporary: RUN starts the test without label scans (test.skip_scan)."""
+        """SCAN OFF (test.skip_scan): RUN starts the test without label scans."""
         return bool(self.settings["test"].get("skip_scan"))
+
+    def _busy_for_scan_switch(self):
+        """Why the scan mode cannot change now, or None (only between parts)."""
+        if self._flow not in ("idle", "scan_both") or self._pending or self._scanned:
+            return "a part is in progress"
+        if self.pc and self.ctl is not None and (self.ctl.part is not None or self.ctl.routines):
+            return "a part is in progress"
+        return None
+
+    def _toggle_scan(self):
+        """SCAN ON: the SELECT then SHIFT label starts the part (RUN not used).
+        SCAN OFF: RUN starts the part with no labels; RUN and STOP are enabled."""
+        want_scan = bool(self.scan_var.get())
+        why = self._busy_for_scan_switch()
+        if why:
+            self.scan_var.set(not want_scan)
+            self._set_status(f"Scan mode not changed: {why} - finish or STOP it first", theme.BUSY, hold=5)
+            return
+        skip = not want_scan
+        self.settings["test"]["skip_scan"] = skip
+        save_settings(self.settings)
+        if self.pc and self.ctl is not None:
+            self.ctl.submit("skip_scan", skip)
+        elif self.shared and self.flow is not None:
+            self.flow.skip_scan = skip
+        log = getattr(self, "pc_log", None)
+        if log is not None:
+            log.log("SCAN", "ENABLED" if want_scan else "DISABLED - RUN starts the part without labels")
+        if self._flow == "scan_both":
+            self._set_flow("idle")
+        for e in self.scan_entries.values():
+            e.delete(0, "end")
+        self._show_scan_mode()
+        self._set_status("Scan ENABLED - scan the SELECT label, then the SHIFT label" if want_scan
+                         else "Scan DISABLED - press RUN to start a part (no labels)", theme.PASS, hold=5)
+
+    def _show_scan_mode(self):
+        on = not self._skip_scan()
+        self.scan_switch.config(text="SCAN ON" if on else "SCAN OFF", fg=theme.PASS if on else theme.FAIL)
+        self._outline_scan_box()
+        self._update_ctl_buttons()
+
+    def _stop_needed(self):
+        """Something STOP must be able to cancel or acknowledge (also with SCAN ON)."""
+        if self._flow not in ("idle", "scan_both") or self._pending:
+            return True
+        s = getattr(self, "_pc_summary", None) if self.pc else None
+        if s and (s.get("fault") or s.get("routines") or s.get("ops") or s.get("jogs") or s.get("stale")
+                  or s.get("stop_state") or s.get("flow") not in (None, "idle", "scan_both")):
+            return True
+        return bool(self.pc and self.ctl is not None and self.ctl.part is not None)
+
+    def _update_ctl_buttons(self):
+        """SCAN OFF: RUN and STOP enabled. SCAN ON: the labels start the part, so RUN is off,
+        and STOP is off too unless there is a test, operation or fault for it to stop."""
+        btns = getattr(self, "_ctl_btns", None)
+        if not btns:
+            return
+        # Only the PC interface arms itself from the labels; the other modes need RUN to
+        # start waiting for them, so RUN and STOP stay on there.
+        manual = self._skip_scan() or not self.pc
+        for name, on in (("run", manual), ("stop", manual or self._stop_needed())):
+            b, bg = btns[name]
+            want = "normal" if on else "disabled"
+            if b.cget("state") != want:
+                b.config(state=want, bg=bg if on else T.L_BORDER_2, cursor="hand2" if on else "arrow")
 
     def stop_flow(self):
         """STOP: cancel the flow and tell the machine to stop (if configured)."""
