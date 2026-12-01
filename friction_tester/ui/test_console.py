@@ -118,12 +118,15 @@ class _FitLabel(tk.Label):
 
     def _fit(self):
         import tkinter.font as tkfont
-        width, text = self.winfo_width(), self.cget("text")
-        if width <= 1:
+        width, height, text = self.winfo_width(), self.winfo_height(), self.cget("text")
+        if width <= 1 or height <= 1:
             return
         size = self.LARGEST
-        while size > self.SMALLEST and \
-                tkfont.Font(family=theme.FONT, size=size, weight="bold").measure(text) > width - 12:
+        while size > self.SMALLEST:
+            f = tkfont.Font(family=theme.FONT, size=size, weight="bold")
+            # height - 6: the label's request (linespace + pady + ring) stays inside its cell
+            if f.measure(text) <= width - 12 and f.metrics("linespace") <= height - 6:
+                break
             size -= 2
         if size != self._size:
             self._size = size
@@ -148,12 +151,6 @@ class CablePanel(tk.Frame):
         self.res["max"].pack(side="left")
         self.max_unit = tk.Label(top, text="kgf", bg=theme.PANEL, fg=T.L_TEXT, font=_font(8))
         self.max_unit.pack(side="left", padx=(2, 0))
-        # Val: the test's value, the mean of all PULL and PUSH readings
-        tk.Label(top, text="Val", bg=theme.PANEL, fg=T.L_TEXT, font=_font(9, True)).pack(side="left", padx=(12, 3))
-        self.res["val"] = self._value(top, NO_DATA)
-        self.res["val"].pack(side="left")
-        self.val_unit = tk.Label(top, text="kgf", bg=theme.PANEL, fg=T.L_TEXT, font=_font(8))
-        self.val_unit.pack(side="left", padx=(2, 0))
         tk.Button(top, text="Screen Save", command=self.save_screen, bg=T.L_NEUTRAL_BTN, fg="white",
                   activebackground="#4b5560", activeforeground="white", bd=0, padx=8, pady=2,
                   font=_font(8, True), cursor="hand2").pack(side="right")
@@ -168,17 +165,9 @@ class CablePanel(tk.Frame):
                                    anchor="w", justify="left")
         self.source_lbl.pack(fill="x", padx=10)
 
-        # TEST CONDITION / TEST RESULTS on the left, the OK / NG judgement on the right,
-        # as tall as the tables. The spare width is shared equally: half widens the
-        # tables' boxes, half is the judgement box.
-        row = tk.Frame(self, bg=theme.PANEL)
-        row.pack(fill="x", padx=8, pady=4)
-        self._build_tables(row).grid(row=0, column=0, sticky="new")
-        self.judge = _FitLabel(row, text="– – –", bg=FIELD_BG, fg=T.L_TEXT_3, font=_font(30, True),
-                              relief="flat", bd=0, highlightthickness=1, highlightbackground=T.L_BORDER,
-                              width=1)       # sized by its grid column, not its text
-        self.judge.grid(row=0, column=1, sticky="nsew", padx=(10, 0), pady=(20, 1))
-        row.columnconfigure((0, 1), weight=1)
+        # TEST CONDITION | TEST RESULTS | VAL over the OK / NG judgement - one grid, so
+        # the Val and judgement boxes line up with the table rows (see _build_tables).
+        self._build_tables(self).pack(fill="x", padx=8, pady=4)
 
         self.plot = LoadStrokePlot(self)
         self.plot.add_series("PULL", PULL_COLOR)
@@ -250,8 +239,10 @@ class CablePanel(tk.Frame):
         """TEST CONDITION and TEST RESULTS in one grid, so their rows line up.
 
         Columns:  0 label | 1 entry | 2 unit | 3 pos no. | 4 entry | 5 unit | 6 divider |
-                  7 PULLn | 8 value | 9 kgf | 10 PUSHn | 11 value | 12 kgf
+                  7 PULLn | 8 value | 9 kgf | 10 PUSHn | 11 value | 12 kgf | 13 divider |
+                  14 VAL (rows 1-2) over the OK / NG judgement (rows 3-4)
         Rows:     0 captions | 1 Speed / PULL1 | 2 Delay / PULL2 | 3 Stroke / PULL3 | 4 LOAD / Mean
+        The spare width is shared equally: half widens the tables' boxes, half the VAL column.
         """
         f = tk.Frame(parent, bg=theme.PANEL)
         cfg = self.cfg
@@ -307,6 +298,22 @@ class CablePanel(tk.Frame):
             self.res[f"{kind}_mean"] = self._value(f, NO_DATA)
             self.res[f"{kind}_mean"].grid(row=4, column=col + 1, **cell)
             self.res_units.append(text(col + 2, 4, "kgf", padx=(0, 3)))
+
+        # VAL: the test's value (the mean of all PULL and PUSH readings, what OK / NG
+        # judges), large, over the judgement. Both fill their cells and fit their text.
+        tk.Frame(f, bg=theme.BORDER, width=1).grid(row=0, column=13, rowspan=5, sticky="ns", padx=5)
+        # pady=3: the same top / bottom edges as the 20 px boxes centred in the 26 px rows
+        self._caption(f, "VAL").grid(row=0, column=14, sticky="w", padx=2)
+        self.val_unit = text(14, 0, "kgf", sticky="e", padx=4)
+        self.res["val"] = _FitLabel(f, text=NO_DATA, bg=FIELD_BG, fg=VALUE_FG, font=_font(10, True),
+                                    relief="flat", bd=0, highlightthickness=1, highlightbackground=T.L_BORDER,
+                                    width=1, height=1)
+        self.res["val"].grid(row=1, column=14, rowspan=2, sticky="nsew", padx=2, pady=3)
+        self.judge = _FitLabel(f, text="– – –", bg=FIELD_BG, fg=T.L_TEXT_3, font=_font(10, True),
+                               relief="flat", bd=0, highlightthickness=1, highlightbackground=T.L_BORDER,
+                               width=1, height=1)     # sized by its grid cell, not its text
+        self.judge.grid(row=3, column=14, rowspan=2, sticky="nsew", padx=2, pady=3)
+        f.columnconfigure(14, weight=4)    # as wide as the four box columns together
 
         # Same height for every data row, so the two tables share baselines
         for col in (1, 4, 8, 11):          # condition entries and result values
