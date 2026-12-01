@@ -714,6 +714,7 @@ class TestConsolePage(tk.Frame):
         self.bind("<Destroy>", self._on_destroy)
         self._log_buttons(self)
         self.after(200, self._poll)
+        self.after(30000, self._watch_day)
         self._load_model_list()
         if self.kd:
             self._start_kd()
@@ -2882,10 +2883,22 @@ class TestConsolePage(tk.Frame):
 
     # -------------------------------------------------------- counters
     def _roll_day(self):
-        """Start the day counts again when the date has changed."""
+        """Start the day counts again when the date has changed. True when it rolled."""
         today = datetime.date.today().isoformat()
         if self.counters.get("date") != today:
             self.counters.update(date=today, ok_day=0, ng_day=0)
+            return True
+        return False
+
+    def _watch_day(self):
+        """O.K / N.G TODAY go back to 0 at midnight even with the console left open
+        (otherwise yesterday's counts stay on screen until the next part)."""
+        if not self._alive:
+            return
+        if self._roll_day():
+            self._show_counters()
+            self._save_counters()
+        self.after(30000, self._watch_day)
 
     def _show_counters(self):
         c = self.counters
