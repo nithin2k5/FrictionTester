@@ -161,6 +161,19 @@ class CablePanel(tk.Frame):
         tk.Button(top, text="Screen Save", command=self.save_screen, bg=T.L_NEUTRAL_BTN, fg="white",
                   activebackground="#4b5560", activeforeground="white", bd=0, padx=8, pady=2,
                   font=_font(8, True), cursor="hand2").pack(side="right")
+        # Spike limit (kgf, typed) and Count (how many times the graph went past it), right
+        # of the cable name; packed right to left.
+        self.on_save = None              # set by the page: saves settings.json
+        self.spike_count = self._value(top, "0", width=4)
+        self.spike_count.pack(side="right", padx=(2, 10))
+        tk.Label(top, text="Count", bg=theme.PANEL, fg=T.L_TEXT, font=_font(9, True)).pack(side="right")
+        tk.Label(top, text="kgf", bg=theme.PANEL, fg=T.L_TEXT, font=_font(8)).pack(side="right", padx=(2, 10))
+        self.spike_ent = self._entry(top, cfg.get("spike_limit"), width=6, fmt="{:.2f}")
+        self.spike_ent.pack(side="right")
+        tk.Label(top, text="Spike limit", bg=theme.PANEL, fg=T.L_TEXT,
+                 font=_font(9, True)).pack(side="right", padx=(10, 4))
+        for ev in ("<Return>", "<KP_Enter>", "<FocusOut>"):
+            self.spike_ent.bind(ev, lambda _e: self._apply_spike_limit())
         tk.Label(top, text=title, bg=theme.PANEL, fg=T.L_TEXT, font=_font(14)).pack(side="left", expand=True)
         tk.Frame(self, bg=theme.BORDER, height=1).pack(fill="x", padx=8)
         self.model_lbl = tk.Label(self, text="", bg=theme.PANEL, fg=theme.HEADER_FG,
@@ -192,6 +205,8 @@ class CablePanel(tk.Frame):
         self._gtimes = {"PULL": [], "PUSH": []}  # and their times since the capture began
         self._gbins = {"PULL": {}, "PUSH": {}}   # stroke bin -> [point index, samples] (GRAPH_PER_MM)
         self._scale_graph()
+        self.plot.set_spike_limit(cfg.get("spike_limit"))
+        self._update_spike_count()
 
         live = tk.Frame(self, bg=theme.PANEL)
         live.pack(fill="x", padx=8, pady=(2, 6))
@@ -223,6 +238,31 @@ class CablePanel(tk.Frame):
 
     def _small(self, parent, text, fg=T.L_TEXT):
         return tk.Label(parent, text=text, bg=theme.PANEL, fg=fg, font=_font(8))
+
+    def _apply_spike_limit(self):
+        """Spike limit box -> the graph's limit lines, the Count and settings.json.
+        Blank = no limit; anything else must be a number above 0."""
+        text = self.spike_ent.get().strip()
+        try:
+            limit = abs(float(text)) if text else None
+        except ValueError:
+            limit = "bad"
+        if limit == "bad" or limit == 0:
+            self.spike_ent.config(highlightbackground=theme.FAIL)
+            return
+        self.spike_ent.config(highlightbackground=T.L_BORDER)
+        self.plot.set_spike_limit(limit)
+        self._update_spike_count()
+        if limit != self.cfg.get("spike_limit"):
+            self.cfg["spike_limit"] = limit
+            if self.on_save:
+                self.on_save()
+
+    def _update_spike_count(self):
+        """Count = how many times the traces on the graph went past the spike limit."""
+        n = len(self.plot.spikes())
+        self.spike_count.config(text=str(n) if self.plot.spike_limit else NO_DATA,
+                                fg=theme.FAIL if n else VALUE_FG)
 
     def _show_model(self, model):
         self.model_lbl.config(text=f"Model  {model}" if model else "Model  —")
@@ -381,6 +421,7 @@ class CablePanel(tk.Frame):
         self.plot.set_note(None)
         self._scale_graph()
         self._gcap, self._gstroke = None, None
+        self._update_spike_count()
 
     def _condition(self, key):
         """A test condition as typed in its box (None when empty or not a number)."""
@@ -474,6 +515,7 @@ class CablePanel(tk.Frame):
         if drawn:
             self.plot.redraw()
             self.plot.extend_to_data()
+            self._update_spike_count()
 
     def _centre_stroke(self):
         """LVDT readings -> the graph's stroke axis: the PULL start is -stroke/2 and the
@@ -721,6 +763,7 @@ class TestConsolePage(tk.Frame):
         self.panels = []
         for i, (key, title, _) in enumerate(self.SIDES):
             p = CablePanel(panels, title, settings["test"][key])
+            p.on_save = lambda: save_settings(self.settings)
             p.grid(row=0, column=i, sticky="nsew", padx=(0, 4) if i == 0 else (4, 0))
             panels.columnconfigure(i, weight=1, uniform="panel")
             self.panels.append(p)

@@ -13,6 +13,7 @@ from .theme import light as theme      # light industrial theme
 GRID = "#e1e5ea"
 AXIS = T.L_TEXT_2
 CURSOR = "#1f2933"      # zero-load line and stroke start line
+SPIKE = "#d32f2f"       # spike limit lines and the marks where a trace goes past them
 PLOT_BG = T.L_SURFACE
 
 
@@ -42,6 +43,7 @@ class LoadStrokePlot(tk.Frame):
         self.xlabel, self.ylabel = xlabel, ylabel
         self.series = {}   # name -> {"color": c, "x": [...], "y": [...]}
         self.note = ""     # a warning drawn inside the plot (e.g. why the NI card gave no load)
+        self.spike_limit = None   # kgf: dashed lines at +/- limit, each excursion past it marked
 
         self.canvas = tk.Canvas(self, bg=PLOT_BG, highlightthickness=1,
                                 highlightbackground=theme.BORDER, height=180)
@@ -80,6 +82,33 @@ class LoadStrokePlot(tk.Frame):
         for s in self.series.values():
             s["x"], s["y"] = [], []
         self.redraw()
+
+    def set_spike_limit(self, limit):
+        """Spike limit in kgf (None / 0 = off). It applies to the load's size, so a PUSH
+        drawn below zero is checked against -limit."""
+        limit = abs(limit) if limit else None
+        if limit != self.spike_limit:
+            self.spike_limit = limit
+            self.redraw()
+
+    def spikes(self):
+        """Each excursion of a trace past the spike limit, as (series, x, y) at its peak:
+        a trace that goes past the limit and comes back counts once, however long it stays."""
+        if not self.spike_limit:
+            return []
+        out = []
+        for name, s in self.series.items():
+            peak = None
+            for x, y in zip(s["x"], s["y"]):
+                if abs(y) > self.spike_limit:
+                    if peak is None or abs(y) > abs(peak[2]):
+                        peak = (name, x, y)
+                elif peak is not None:
+                    out.append(peak)
+                    peak = None
+            if peak is not None:
+                out.append(peak)
+        return out
 
     # ---------------------------------------------------------------- view
     def _snap_load(self, v, how=round):
@@ -256,6 +285,17 @@ class LoadStrokePlot(tk.Frame):
                 c.create_line(*pts, fill=s["color"], width=1.5)
             elif len(pts) == 2:
                 c.create_oval(pts[0] - 2, pts[1] - 2, pts[0] + 2, pts[1] + 2, fill=s["color"], outline="")
+
+        # Spike limit: dashed lines at +/- limit, a ring on the peak of every excursion past it
+        if self.spike_limit:
+            for v in (self.spike_limit, -self.spike_limit):
+                if self.ylim[0] < v < self.ylim[1]:
+                    _, py = self._to_px(0, v, w, h)
+                    c.create_line(l, py, r, py, fill=SPIKE, dash=(6, 3))
+            for _name, x, y in self.spikes():
+                px, py = self._to_px(x, y, w, h)
+                if l <= px <= r and t <= py <= b:
+                    c.create_oval(px - 6, py - 6, px + 6, py + 6, outline=SPIKE, width=2)
 
         if self.note:
             c.create_text(l + 8, b - 6, text=self.note, anchor="sw", fill=theme.FAIL, font=font,

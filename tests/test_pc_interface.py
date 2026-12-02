@@ -1957,3 +1957,44 @@ def test_scanned_traceability_codes_go_into_the_part():
         assert (part["trace_select"], part["trace_shift"]) == ("TR-S1", "TR-H1")
         assert (part["label_select"], part["label_shift"]) == ("LBL-S1", "LBL-H1")
         assert not [e for e in r.events if e[0] == "stage_done"]
+
+
+def test_spike_limit_marks_each_excursion_and_counts_them():
+    import tkinter as tk
+    from friction_tester.ui.plot import LoadStrokePlot
+    from friction_tester.ui.test_console import CablePanel
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        plot = LoadStrokePlot(root)
+        plot.add_series("PULL", "blue")
+        plot.add_series("PUSH", "red")
+        plot.set_data("PULL", [0, 1, 2, 3, 4, 5, 6], [0.5, 1.2, 1.5, 0.8, 0.9, 1.3, 0.4])
+        plot.set_data("PUSH", [6, 5, 4], [-0.5, -1.4, -0.6])
+        assert plot.spikes() == []                                    # no limit set
+        plot.set_spike_limit(1.0)
+        assert plot.spikes() == [("PULL", 2, 1.5), ("PULL", 5, 1.3), ("PUSH", 5, -1.4)]
+        plot.set_spike_limit(None)
+        assert plot.spikes() == []
+
+        saved = []
+        cfg = {"model": "", "speed": 10, "delay": 0, "stroke": 20, "positions": [None, None, None],
+               "load_min": 1.0, "load_max": 2.0, "spike_limit": 1.0}
+        panel = CablePanel(root, "SELECT CABLE", cfg)
+        panel.on_save = lambda: saved.append(dict(cfg))
+        assert panel.spike_ent.get() == "1.00" and panel.plot.spike_limit == 1.0
+        panel.plot.set_data("PULL", [0, 1, 2], [0.2, 1.4, 0.3])
+        panel._update_spike_count()
+        assert panel.spike_count["text"] == "1"
+        panel.spike_ent.delete(0, "end")
+        panel.spike_ent.insert(0, "2")
+        panel._apply_spike_limit()
+        assert panel.spike_count["text"] == "0" and cfg["spike_limit"] == 2.0 and saved
+        panel.spike_ent.delete(0, "end")
+        panel.spike_ent.insert(0, "abc")                              # refused, limit kept
+        panel._apply_spike_limit()
+        assert panel.plot.spike_limit == 2.0 and cfg["spike_limit"] == 2.0
+        panel.reset_results()
+        assert panel.spike_count["text"] == "0"
+    finally:
+        root.destroy()

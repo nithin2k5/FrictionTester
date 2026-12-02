@@ -47,7 +47,7 @@ DEFAULT_SETTINGS = {
     # adjust to the machine's I/O list).
     "test": {
         "select": {"model": "", "speed": None, "delay": None, "stroke": None, "positions": [None, None, None],
-                   "load_min": None, "load_max": None, "clamp_count": 0,
+                   "load_min": None, "load_max": None, "clamp_count": 0, "spike_limit": None,
                    # PLC backup 2026-11-08: P00007 SL Extension SOL End, P00006 Home, P0000A SL Product Detection
                    "forward_sensor": "P00007", "backward_sensor": "P00006", "part_sensor": "P000A",
                    # SELECT axis inputs, PRINTING PROGRAM OLD (plc.pdf; docs/plc_pc_interface.md).
@@ -56,7 +56,7 @@ DEFAULT_SETTINGS = {
                    "clamp_on_sensor": "P00009", "clamp_off_sensor": "P00008",
                    "drive_ok_input": "P00013", "servo_input": "P00010", "origin_input": "P00012"},
         "shift": {"model": "", "speed": None, "delay": None, "stroke": None, "positions": [None, None, None],
-                  "load_min": None, "load_max": None, "clamp_count": 0,
+                  "load_min": None, "load_max": None, "clamp_count": 0, "spike_limit": None,
                   "forward_sensor": "P0001", "backward_sensor": "P0000", "part_sensor": "P000B",
                   # SHIFT axis inputs, PRINTING PROGRAM OLD (plc.pdf). Drive inputs by cable: the
                   # SHIFT cable is moved by the ladder's SELECT drive -> P00017 / P00014 / origin P00016.
