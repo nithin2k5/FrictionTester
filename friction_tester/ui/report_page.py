@@ -45,15 +45,17 @@ LIST_COLS = ([("TR_DATETIME", "Date / time", 140, "w"), ("TR_STAGE", "Cable", 70
               ("TR_LOT_RESULT", "Part", 118, "center")]
              + [(c, f"PULL {i}", 68, "e") for i, c in enumerate(PULL_COLS, 1)]
              + [(c, f"PUSH {i}", 68, "e") for i, c in enumerate(PUSH_COLS, 1)]
-             + [("TR_CH1_FINAL", "Max", 64, "e"), ("VAL", "Val", 64, "e"), ("TR_MODEL", "Model", 130, "w")])
-NUMERIC_COLS = set(PULL_COLS + PUSH_COLS + CH2_COLS + ["TR_CH1_FINAL", "VAL"])
+             + [("TR_CH1_FINAL", "Max", 64, "e"), ("VAL", "Val", 64, "e"), ("TR_SPIKE_COUNT", "Spikes", 60, "e"),
+                ("TR_MODEL", "Model", 130, "w")])
+NUMERIC_COLS = set(PULL_COLS + PUSH_COLS + CH2_COLS + ["TR_CH1_FINAL", "VAL", "TR_SPIKE_COUNT"])
 
 # CSV headings for the stored columns
 CSV_HEADINGS = {"ID": "ID", "TR_PART_UID": "Part UID", "TR_DATETIME": "Date / time", "TR_MODEL": "Model",
                 "TR_MODEL_TYPE": "Type", "TR_PART_NUMBER": "Part number", "TR_STAGE": "Cable",
                 "TR_LABEL": "Label", "TR_STAGE_RESULT": "Cable result", "TR_CH1_FINAL": "Max", "VAL": "Val",
                 "TR_CH2_FINAL": "CH2 final", "TR_CH1_LIMIT_NG": "NG flag", "TR_CH2_LIMIT_NG": "CH2 NG flag",
-                "TR_LOT_VALUE": "Lot", "TR_LOT_RESULT": "Part result", "TR_SOURCE": "Source"}
+                "TR_LOT_VALUE": "Lot", "TR_LOT_RESULT": "Part result", "TR_SOURCE": "Source",
+                "TR_SPIKE_LIMIT": "Spike limit", "TR_SPIKE_COUNT": "Spikes"}
 CSV_HEADINGS.update({c: f"PULL {i}" for i, c in enumerate(PULL_COLS, 1)})
 CSV_HEADINGS.update({c: f"PUSH {i}" for i, c in enumerate(PUSH_COLS, 1)})
 CSV_HEADINGS.update({c: c.replace("TR_", "").replace("_", " ") for c in CH2_COLS if c != "TR_CH2_FINAL"})
@@ -104,6 +106,7 @@ def _sort_key(col):
 def _draw_graph(plot, graph):
     """Draw a stored graph on a LoadStrokePlot; False (and nothing drawn) when it has no points."""
     plot.set_stroke((graph or {}).get("stroke"))
+    plot.set_spike_limit((graph or {}).get("spike_limit"))     # marks the logged spikes again
     plot.clear()
     pull, push = ((graph or {}).get(d) or [] for d in ("pull", "push"))
     if not (pull or push):
@@ -520,7 +523,9 @@ class ReportPage(tk.Frame):
         for widgets in self._ch2_rows:
             for w in widgets:
                 (w.grid if has_ch2 else w.grid_remove)()
-        self.lbl_max.config(text=f"Max {_fmt(r.get('TR_CH1_FINAL'))} kgf    Val {_fmt(r.get('VAL'))} kgf")
+        spikes = ("" if r.get("TR_SPIKE_LIMIT") is None else
+                  f"    Spikes {_fmt(r.get('TR_SPIKE_COUNT'))} (limit {_fmt(r.get('TR_SPIKE_LIMIT'))} kgf)")
+        self.lbl_max.config(text=f"Max {_fmt(r.get('TR_CH1_FINAL'))} kgf    Val {_fmt(r.get('VAL'))} kgf{spikes}")
         self.lbl_limits.config(text="Limits …")
         self.lbl_positions.config(text="")
         self._set_problems([], None)

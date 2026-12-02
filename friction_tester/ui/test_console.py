@@ -161,12 +161,9 @@ class CablePanel(tk.Frame):
         tk.Button(top, text="Screen Save", command=self.save_screen, bg=T.L_NEUTRAL_BTN, fg="white",
                   activebackground="#4b5560", activeforeground="white", bd=0, padx=8, pady=2,
                   font=_font(8, True), cursor="hand2").pack(side="right")
-        # Spike limit (kgf, typed) and Count (how many times the graph went past it), right
-        # of the cable name; packed right to left.
+        # Spike limit (kgf, typed) right of the cable name, packed right to left: the graph marks
+        # each excursion past it, and the result logs how many there were and where.
         self.on_save = None              # set by the page: saves settings.json
-        self.spike_count = self._value(top, "0", width=4)
-        self.spike_count.pack(side="right", padx=(2, 10))
-        tk.Label(top, text="Count", bg=theme.PANEL, fg=T.L_TEXT, font=_font(9, True)).pack(side="right")
         tk.Label(top, text="kgf", bg=theme.PANEL, fg=T.L_TEXT, font=_font(8)).pack(side="right", padx=(2, 10))
         self.spike_ent = self._entry(top, cfg.get("spike_limit"), width=6, fmt="{:.2f}")
         self.spike_ent.pack(side="right")
@@ -206,7 +203,6 @@ class CablePanel(tk.Frame):
         self._gbins = {"PULL": {}, "PUSH": {}}   # stroke bin -> [point index, samples] (GRAPH_PER_MM)
         self._scale_graph()
         self.plot.set_spike_limit(cfg.get("spike_limit"))
-        self._update_spike_count()
 
         live = tk.Frame(self, bg=theme.PANEL)
         live.pack(fill="x", padx=8, pady=(2, 6))
@@ -240,7 +236,8 @@ class CablePanel(tk.Frame):
         return tk.Label(parent, text=text, bg=theme.PANEL, fg=fg, font=_font(8))
 
     def _apply_spike_limit(self):
-        """Spike limit box -> the graph's limit lines, the Count and settings.json.
+        """Spike limit box -> the graph's limit lines and settings.json (the next result logs
+        its spikes against it).
         Blank = no limit; anything else must be a number above 0."""
         text = self.spike_ent.get().strip()
         try:
@@ -252,17 +249,10 @@ class CablePanel(tk.Frame):
             return
         self.spike_ent.config(highlightbackground=T.L_BORDER)
         self.plot.set_spike_limit(limit)
-        self._update_spike_count()
         if limit != self.cfg.get("spike_limit"):
             self.cfg["spike_limit"] = limit
             if self.on_save:
                 self.on_save()
-
-    def _update_spike_count(self):
-        """Count = how many times the traces on the graph went past the spike limit."""
-        n = len(self.plot.spikes())
-        self.spike_count.config(text=str(n) if self.plot.spike_limit else NO_DATA,
-                                fg=theme.FAIL if n else VALUE_FG)
 
     def _show_model(self, model):
         self.model_lbl.config(text=f"Model  {model}" if model else "Model  —")
@@ -421,7 +411,6 @@ class CablePanel(tk.Frame):
         self.plot.set_note(None)
         self._scale_graph()
         self._gcap, self._gstroke = None, None
-        self._update_spike_count()
 
     def _condition(self, key):
         """A test condition as typed in its box (None when empty or not a number)."""
@@ -515,7 +504,6 @@ class CablePanel(tk.Frame):
         if drawn:
             self.plot.redraw()
             self.plot.extend_to_data()
-            self._update_spike_count()
 
     def _centre_stroke(self):
         """LVDT readings -> the graph's stroke axis: the PULL start is -stroke/2 and the

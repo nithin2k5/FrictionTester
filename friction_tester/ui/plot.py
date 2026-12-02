@@ -92,23 +92,10 @@ class LoadStrokePlot(tk.Frame):
             self.redraw()
 
     def spikes(self):
-        """Each excursion of a trace past the spike limit, as (series, x, y) at its peak:
-        a trace that goes past the limit and comes back counts once, however long it stays."""
-        if not self.spike_limit:
-            return []
-        out = []
-        for name, s in self.series.items():
-            peak = None
-            for x, y in zip(s["x"], s["y"]):
-                if abs(y) > self.spike_limit:
-                    if peak is None or abs(y) > abs(peak[2]):
-                        peak = (name, x, y)
-                elif peak is not None:
-                    out.append(peak)
-                    peak = None
-            if peak is not None:
-                out.append(peak)
-        return out
+        """Each excursion of a trace past the spike limit, as (series, x, y) at its peak
+        (pc_flow.spike_peaks: the same rule as the spikes logged with the result)."""
+        from ..plc.pc_flow import spike_peaks
+        return spike_peaks([(n, s["x"], s["y"]) for n, s in self.series.items()], self.spike_limit)
 
     # ---------------------------------------------------------------- view
     def _snap_load(self, v, how=round):

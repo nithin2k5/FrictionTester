@@ -235,10 +235,15 @@ RESULT_COLUMNS = (
      "TR_STAGE", "TR_LABEL", "TR_STAGE_RESULT"]
     + _CH_COLS
     + ["TR_CH1_FINAL", "TR_CH2_FINAL", "TR_CH1_LIMIT_NG", "TR_CH2_LIMIT_NG",
-       "TR_LOT_VALUE", "TR_LOT_RESULT", "TR_SOURCE", "TR_DETAIL"]
+       "TR_LOT_VALUE", "TR_LOT_RESULT", "TR_SOURCE", "TR_DETAIL",
+       "TR_SPIKE_LIMIT", "TR_SPIKE_COUNT", "TR_SPIKES"]
 )
 # Large JSON columns: not read by the result list
-BULK_COLUMNS = ("TR_DETAIL",)
+BULK_COLUMNS = ("TR_DETAIL", "TR_SPIKES")
+# Spikes (Test Console Spike limit, PC profile): the limit (kgf), how many times the graph
+# went past it, and each marked spike [{"dir": "pull", "x": mm, "load": kgf}] (JSON).
+# Added after the first release: _migrate_results adds them to an existing table.
+SPIKE_COLUMNS = {"TR_SPIKE_LIMIT": "DECIMAL(14,3)", "TR_SPIKE_COUNT": "INT", "TR_SPIKES": "JSON"}
 
 RESULTS_SCHEMA = f"""
     CREATE TABLE IF NOT EXISTS {RESULTS_TABLE} (
@@ -260,6 +265,9 @@ RESULTS_SCHEMA = f"""
         TR_LOT_RESULT VARCHAR(10),
         TR_SOURCE VARCHAR(50),
         TR_DETAIL JSON,
+        TR_SPIKE_LIMIT DECIMAL(14,3),
+        TR_SPIKE_COUNT INT,
+        TR_SPIKES JSON,
         TR_CREATED TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         KEY idx_tr_part (TR_PART_UID),
         KEY idx_tr_lot (TR_LOT_VALUE),
@@ -310,6 +318,9 @@ def _pc_result_rows(record, part_uid, source):
             "TR_LOT_VALUE": record.get("label_select") or record.get("label_shift"),
             "TR_LOT_RESULT": record.get("verdict"),
             "TR_SOURCE": source,
+            "TR_SPIKE_LIMIT": res.get("spike_limit"), "TR_SPIKE_COUNT": res.get("spike_count"),
+            "TR_SPIKES": (json.dumps(res.get("spikes") or [], default=str)
+                          if res.get("spike_limit") is not None else None),
         }
         for ch in (1, 2):
             for d in ("FWD", "RET"):
@@ -371,6 +382,7 @@ def result_rows(record, part_uid, source):
             "TR_LOT_VALUE": record.get("label_select") or record.get("label_shift"),
             "TR_LOT_RESULT": record.get("verdict"),
             "TR_SOURCE": source,
+            "TR_SPIKE_LIMIT": None, "TR_SPIKE_COUNT": None, "TR_SPIKES": None,   # no graph in this profile
         }
         for ch in (1, 2):
             for d, key in (("FWD", "forward"), ("RET", "return")):
@@ -485,11 +497,18 @@ def list_scans(limit=500):
 
 
 def _migrate_results(cur):
-    """A version stored the graphs in a TBL_TEST_RESULTS.TR_GRAPH column: move them to
-    TBL_TEST_GRAPHS and drop the column (run after GRAPHS_SCHEMA)."""
+    """Bring a TBL_TEST_RESULTS made by an earlier version up to date: add the spike
+    columns, and move graphs stored in a TR_GRAPH column to TBL_TEST_GRAPHS, dropping
+    the column (run after GRAPHS_SCHEMA)."""
     cur.execute("SELECT COLUMN_NAME FROM information_schema.COLUMNS "
                 "WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s", (DATABASE, RESULTS_TABLE))
-    if "TR_GRAPH" in {r[0].upper() for r in cur.fetchall()}:
+    existing = {r[0].upper() for r in cur.fetchall()}
+    previous = "TR_DETAIL"
+    for column, sql in SPIKE_COLUMNS.items():
+        if column not in existing:
+            cur.execute(f"ALTER TABLE {RESULTS_TABLE} ADD COLUMN {column} {sql} AFTER {previous}")
+        previous = column
+    if "TR_GRAPH" in existing:
         cur.execute(f"INSERT IGNORE INTO {GRAPHS_TABLE} (TG_RESULT_ID, TG_PART_UID, TG_STAGE, TG_GRAPH) "
                     f"SELECT ID, TR_PART_UID, TR_STAGE, TR_GRAPH FROM {RESULTS_TABLE} WHERE TR_GRAPH IS NOT NULL")
         cur.execute(f"ALTER TABLE {RESULTS_TABLE} DROP COLUMN TR_GRAPH")

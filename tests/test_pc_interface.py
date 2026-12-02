@@ -1982,19 +1982,69 @@ def test_spike_limit_marks_each_excursion_and_counts_them():
                "load_min": 1.0, "load_max": 2.0, "spike_limit": 1.0}
         panel = CablePanel(root, "SELECT CABLE", cfg)
         panel.on_save = lambda: saved.append(dict(cfg))
+        assert not hasattr(panel, "spike_count")                      # no Count box: it is logged
         assert panel.spike_ent.get() == "1.00" and panel.plot.spike_limit == 1.0
-        panel.plot.set_data("PULL", [0, 1, 2], [0.2, 1.4, 0.3])
-        panel._update_spike_count()
-        assert panel.spike_count["text"] == "1"
         panel.spike_ent.delete(0, "end")
         panel.spike_ent.insert(0, "2")
         panel._apply_spike_limit()
-        assert panel.spike_count["text"] == "0" and cfg["spike_limit"] == 2.0 and saved
+        assert panel.plot.spike_limit == 2.0 and cfg["spike_limit"] == 2.0 and saved
+        assert panel.read_conditions()["spike_limit"] == 2.0          # goes with the part's conditions
         panel.spike_ent.delete(0, "end")
         panel.spike_ent.insert(0, "abc")                              # refused, limit kept
         panel._apply_spike_limit()
         assert panel.plot.spike_limit == 2.0 and cfg["spike_limit"] == 2.0
-        panel.reset_results()
-        assert panel.spike_count["text"] == "0"
     finally:
         root.destroy()
+
+
+def test_spikes_are_counted_and_logged_with_the_result():
+    import json
+    from friction_tester import db
+    # LVDT 40 -> 62 mm over a 22 mm PULL; two 2 mm load spikes on the PULL, one on the PUSH
+    pull = [(i * 0.01, 0.40 + (0.5 if 400 <= i < 600 or 1400 <= i < 1600 else 0), 40.0 + i * 0.01)
+            for i in range(2200)]
+    push = [(i * 0.01, -0.20 - (0.8 if 900 <= i < 1100 else 0), 62.0 - i * 0.01) for i in range(2200)]
+    cond = dict(COND, load_min=0.0, load_max=1.0, stroke=22.0, spike_limit=0.7)
+    res = evaluate_axis([{"pull": pull, "push": push}], cond, RULES)
+    assert res["spike_limit"] == 0.7 and res["spike_count"] == 3
+    assert [s["dir"] for s in res["spikes"]] == ["pull", "pull", "push"]
+    assert all(abs(s["load"]) > 0.7 for s in res["spikes"])
+    assert res["curve"]["spike_limit"] == 0.7 and res["curve"]["spikes"] == res["spikes"]
+    assert res["verdict"] == evaluate_axis([{"pull": pull, "push": push}],
+                                           dict(cond, spike_limit=None), RULES)["verdict"]   # not judged
+
+    record = {"profile": "printing_program_old_pc_words", "time": "2026-11-12T10:00:00", "model": "M",
+              "type": "AT", "verdict": res["verdict"], "label_select": "L1",
+              "stages": [{"stage": "select", "verdict": res["verdict"], "result": json.loads(json.dumps(res))}]}
+    row = db.result_rows(record, "uid", "test")[0]
+    assert row["TR_SPIKE_LIMIT"] == 0.7 and row["TR_SPIKE_COUNT"] == 3
+    assert json.loads(row["TR_SPIKES"]) == res["spikes"]
+    assert json.loads(row["GRAPH"])["spikes"] == res["spikes"]          # marked on the stored graph
+    assert all(c in db.RESULT_COLUMNS for c in db.SPIKE_COLUMNS) and "TR_SPIKES" in db.BULK_COLUMNS
+
+    off = evaluate_axis([{"pull": pull, "push": push}], dict(cond, spike_limit=None), RULES)
+    assert off["spike_count"] is None and off["spikes"] == []
+    record["stages"][0]["result"] = json.loads(json.dumps(off))
+    row = db.result_rows(record, "uid", "test")[0]
+    assert row["TR_SPIKE_LIMIT"] is None and row["TR_SPIKE_COUNT"] is None and row["TR_SPIKES"] is None
+
+
+def test_results_table_gets_the_spike_columns_on_upgrade():
+    from friction_tester import db
+
+    class Cur:
+        def __init__(self):
+            self.sql = []
+
+        def execute(self, sql, args=()):
+            self.sql.append(sql)
+
+        def fetchall(self):
+            return [("ID",), ("TR_DETAIL",), ("TR_SOURCE",)]
+
+    cur = Cur()
+    db._migrate_results(cur)
+    added = [q for q in cur.sql if "ADD COLUMN" in q]
+    assert added == [f"ALTER TABLE {db.RESULTS_TABLE} ADD COLUMN TR_SPIKE_LIMIT DECIMAL(14,3) AFTER TR_DETAIL",
+                     f"ALTER TABLE {db.RESULTS_TABLE} ADD COLUMN TR_SPIKE_COUNT INT AFTER TR_SPIKE_LIMIT",
+                     f"ALTER TABLE {db.RESULTS_TABLE} ADD COLUMN TR_SPIKES JSON AFTER TR_SPIKE_COUNT"]

@@ -229,6 +229,37 @@ def graph_curve(pull, push, stroke, per_mm=GRAPH_PER_MM):
     return {d: [[round(x, 3), round(y, 4)] for x, y in zip(*out[d])] for d in ("pull", "push")}
 
 
+def spike_peaks(series, limit):
+    """Spikes: each excursion of a trace past the spike limit (|load| > limit, so a PUSH
+    below zero is checked against -limit), as (name, x, load) at its peak. A trace that
+    goes past the limit and comes back counts once however long it stays past it.
+    series: [(name, xs, loads), ...]. No limit (None / 0) = no spikes."""
+    if not limit:
+        return []
+    limit = abs(limit)
+    out = []
+    for name, xs, ys in series:
+        peak = None
+        for x, y in zip(xs, ys):
+            if y is not None and abs(y) > limit:
+                if peak is None or abs(y) > abs(peak[2]):
+                    peak = (name, x, y)
+            elif peak is not None:
+                out.append(peak)
+                peak = None
+        if peak is not None:
+            out.append(peak)
+    return out
+
+
+def curve_spikes(curve, limit):
+    """Spikes of a stored graph ({"pull": [[x, load]], "push": [...]}) as
+    [{"dir": "pull", "x": mm, "load": kgf}, ...] - the points the graph marks."""
+    series = [(d, [p[0] for p in curve.get(d) or []], [p[1] for p in curve.get(d) or []])
+              for d in ("pull", "push")]
+    return [{"dir": d, "x": x, "load": y} for d, x, y in spike_peaks(series, limit)]
+
+
 def lvdt_follows(readings, expected):
     """True when the LVDT readings moved at least half of the travel the axis was
     commanded (`expected`, mm). False = the LVDT does not follow the axis: not wired,
@@ -345,6 +376,13 @@ def evaluate_axis(strokes, cond, mcfg):
         if not inside:
             ng.append(f"Val {val:.3f} outside {lo}..{hi} ({bounds})")
     verdict = "INCOMPLETE" if incomplete else ("NG" if ng else "OK")
+    curve = dict(graph_curve(strokes[-1].get("pull"), strokes[-1].get("push"), cond.get("stroke"))
+                 if strokes else {"pull": [], "push": []},
+                 stroke=cond.get("stroke"), positions=positions, limits=[lo, hi])
+    # Spikes on the drawn graph past the cable's Spike limit (Test Console): logged, not judged
+    spike_limit = abs(cond["spike_limit"]) if cond.get("spike_limit") else None
+    spikes = curve_spikes(curve, spike_limit)
+    curve.update(spike_limit=spike_limit, spikes=spikes)
     graph = {}
     for d in ("pull", "push"):
         pts = valid(strokes[-1].get(d)) if strokes else []
@@ -363,10 +401,11 @@ def evaluate_axis(strokes, cond, mcfg):
         "problems": incomplete + ng,
         "limits": [lo, hi],
         "graph": graph,
+        "spike_limit": spike_limit,
+        "spike_count": None if spike_limit is None else len(spikes),
+        "spikes": spikes,
         # the drawn Load-Stroke graph of the last stroke, stored in TBL_TEST_GRAPHS (Report page)
-        "curve": dict(graph_curve(strokes[-1].get("pull"), strokes[-1].get("push"), cond.get("stroke"))
-                      if strokes else {"pull": [], "push": []},
-                      stroke=cond.get("stroke"), positions=positions, limits=[lo, hi]),
+        "curve": curve,
     }
 
 
