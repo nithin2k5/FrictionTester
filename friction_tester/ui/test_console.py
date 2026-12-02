@@ -697,9 +697,10 @@ class CablePanel(tk.Frame):
 class TestConsolePage(tk.Frame):
     SIDES = (("select", "SELECT CABLE", "SL"), ("shift", "SHIFT CABLE", "SH"))
 
-    def __init__(self, master, settings, plc, loadcells, daq=None):
+    def __init__(self, master, settings, plc, loadcells, daq=None, returning=False):
         super().__init__(master, bg=theme.BG)
         self.settings = settings
+        self.returning = returning               # reopened from another page in this session
         self._unload_model()                     # the operator loads a model each time
         self.plc = plc
         self.loadcells = loadcells
@@ -876,6 +877,7 @@ class TestConsolePage(tk.Frame):
         self.sampler = Sampler(self.loadcells, self.daq, self.settings)
         self.sampler.prepare()             # background: the first DAQmx task takes seconds to open
         cfg = copy.deepcopy(mp)
+        cfg["open_home_only_away"] = self.returning     # back from another page: home only axes not at origin
         from .. import db
         from ..result_store import ResultStore
         self.store = ResultStore(

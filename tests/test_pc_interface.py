@@ -608,6 +608,37 @@ def test_home_on_open_homes_both_axes_once():
     assert len(homing) == 2 and homing[1][:3] == ("open_home", "end", True)
 
 
+def test_reopened_console_does_not_home_axes_already_at_origin():
+    """Back on the Test Console from another page: no home when both axes are at origin, only
+    the away axis otherwise. The app's first open still homes both."""
+    r = Rig(cfg={"home_on_open": True, "open_home_only_away": True})
+    assert not r.ctl.manual and not r.ctl.home_on_open
+    r.run(1.0)
+    assert r.sim.starts["shift"]["home"] == 0 and r.sim.starts["select"]["home"] == 0
+    assert not [e for e in r.events if e[0] == "open_home"]          # no popup
+    assert any("Both axes at origin - no home needed" in m for m in r.messages())
+
+    a = Rig(cfg={"open_home_only_away": True})                        # SELECT moved off origin
+    a.sim.axes["select"].origin_complete = False
+    a.ctl.home_on_open = True
+    a.step()
+    assert set(a.ctl.manual) == {"select"}
+    a.until(lambda: not a.ctl.manual)
+    assert a.sim.starts["select"]["home"] == 1 and a.sim.starts["shift"]["home"] == 0
+    homing = [e for e in a.events if e[0] == "open_home"]
+    assert homing[0][:3] == ("open_home", "start", ["SELECT"]) and homing[-1][:3] == ("open_home", "end", True)
+
+    first = Rig(cfg={"home_on_open": True})                           # first open: both, at origin or not
+    assert set(first.ctl.manual) == {"shift", "select"}
+
+
+def test_app_tells_a_reopened_console_it_is_returning():
+    import inspect
+    from friction_tester.ui import app as app_mod
+    src = inspect.getsource(app_mod.App._open_page)
+    assert "returning=self._console_opened" in src and "self._console_opened = True" in src
+
+
 def test_home_on_open_end_event_on_failure_and_on_stop():
     """The console's homing popup closes however homing ends: a failed axis, or STOP."""
     r = Rig(cfg={"home_on_open": True})

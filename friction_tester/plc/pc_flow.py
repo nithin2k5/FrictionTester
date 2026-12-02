@@ -529,6 +529,9 @@ class PcController:
         self.deferred_params = None
         # Home both axes once, on the first good status read after the Test Console opens
         self.home_on_open = bool(cfg.get("home_on_open", False))
+        # The Test Console was reopened from another page (not the app's first open): the
+        # automatic home skips the axes already at origin
+        self.open_home_only_away = bool(cfg.get("open_home_only_away", False))
         # After the PLC link drops and returns (power cut): home the axes that are not at origin.
         # recover_home = the time the link came back while that check is still due (None = not due).
         self.home_on_reconnect = bool(cfg.get("home_on_reconnect", False))
@@ -1080,6 +1083,8 @@ class PcController:
         Tried once on the first good status read; not repeated after a reconnect.
         Skipped (and reported) if PC request bits were found ON in the PLC; every
         other refusal comes from the normal home checks.
+        When the Test Console was reopened from another page (open_home_only_away), only
+        the axes not at origin are homed - none when both are already there.
         """
         if self.snap is not None and self._servo_starting(self.snap, now, self.connected_at):
             return                                    # servo coming back on: home once it is ON
@@ -1091,10 +1096,17 @@ class PcController:
         if self.link.write_blocker():
             self._msg(f"Automatic home on open skipped: {self.link.write_blocker()}", "busy")
             return
-        self.log.log("HOME", "automatic home on open", axes=",".join(pp.AXES))
-        for axis in pp.AXES:
+        axes = list(pp.AXES)
+        if self.open_home_only_away and self.snap is not None:
+            axes = [a for a in pp.AXES if self.snap.st(a, "origin_complete") is not True]
+            if not axes:
+                self.log.log("HOME", "Test Console reopened - both axes at origin, not homed again")
+                self._msg("Both axes at origin - no home needed", "pass")
+                return
+        self.log.log("HOME", "automatic home on open", axes=",".join(axes))
+        for axis in axes:
             self._cmd_manual("home", axis, now)
-        self.open_homing = {a for a in pp.AXES if a in self.manual}
+        self.open_homing = {a for a in axes if a in self.manual}
         self._open_home_done = []
         if self.open_homing:
             self._emit("open_home", "start", [pp.AXIS_NAME[a] for a in pp.AXES if a in self.open_homing])

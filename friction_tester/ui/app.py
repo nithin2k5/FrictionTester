@@ -56,6 +56,7 @@ class App:
         self._closing = False
         self._autoconnect_thread = None
         self.page = None                  # the page widget currently shown
+        self._console_opened = False      # a Test Console was opened before in this session
 
         self._build_header()
         self._build_body()
@@ -356,5 +357,8 @@ class App:
                          "Open the Test Console again in a moment.", bg=theme.L_BG, fg=theme.L_NG,
                          font=(theme.FONT, 13, "bold"), justify="center").pack(expand=True)
                 return
-            self.page = TestConsolePage(self.content, self.settings, self.plc, self.loadcells, daq=self.daq)
+            # Back from another page: the axes are not homed again if they are at origin
+            self.page = TestConsolePage(self.content, self.settings, self.plc, self.loadcells, daq=self.daq,
+                                        returning=self._console_opened)
+            self._console_opened = True
             self.page.pack(fill="both", expand=True, padx=12, pady=10)
