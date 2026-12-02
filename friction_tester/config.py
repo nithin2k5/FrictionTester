@@ -206,13 +206,14 @@ DEFAULT_SETTINGS = {
             "home_before_test": "if_not_referenced",   # "never" | "if_not_referenced" | "always"
             "result_hold_s": 2.0,                 # s after SHIFT before the part is logged and the console reset
             "home_on_open": True,                 # home both axes once when the Test Console connects
+            "home_on_reconnect": True,            # PLC back after a power / link loss: home axes not at origin
             # Status names (pc_profile.STATUS) that must be ON before a cable routine, e.g.
             # ["clamp_on"]. Empty = no fixture check configured (shown in the result evidence).
             "fixture_checks": {"select": [], "shift": []},
             "poll_interval": 0.1,
             "timeouts": {
                 "freshness": 1.0, "echo": 1.5, "accept": 3.0, "stroke": 30.0, "home": 60.0,
-                "meas_start": 8.0, "release": 3.0, "meas_dwell": 1.0, "meas_settle": 0.5,
+                "meas_start": 8.0, "release": 3.0, "power_up": 20.0, "meas_dwell": 1.0, "meas_settle": 0.5,
                 "stroke_min_hold": 1.5, "params": 3.0, "params_settle": 0.5, "part": 600.0,
                 "alarm_reset_pulse": None,        # s, from the drive requirements; None = disabled
                 "alarm_reset_check": 3.0,

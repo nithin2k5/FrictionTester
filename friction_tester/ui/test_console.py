@@ -876,9 +876,10 @@ class TestConsolePage(tk.Frame):
         self.ctl.start()
         self.after(100, self._drain_pc)
 
-    def _show_homing_popup(self, axes):
-        """Modal popup while the axes go to origin after the console opened: it grabs the
-        app's input, so nothing else can be pressed until homing ends; its STOP cancels it."""
+    def _show_homing_popup(self, axes, power=False):
+        """Modal popup while the axes go to origin after the console opened, or after the PLC
+        came back from a power / connection loss (power=True): it grabs the app's input, so
+        nothing else can be pressed until homing ends; its STOP cancels it."""
         self._close_homing_popup()
         top = tk.Toplevel(self)
         top.title("Going to origin")
@@ -895,6 +896,12 @@ class TestConsolePage(tk.Frame):
             tk.Label(head, text=text, bg=band, fg="white", font=font).pack(padx=30)
         body = tk.Frame(top, bg=theme.PANEL)
         body.pack(fill="both", expand=True)
+        if power:
+            for text, font in (("Power restored - the axes were not at origin", _font(16, True)),
+                               ("மின்சாரம் திரும்பியது - அச்சுகள் முகப்பு நிலையில் இல்லை", (indic, 15, "bold")),
+                               ("बिजली वापस आई - एक्सिस ओरिजिन पर नहीं थे", (indic, 15, "bold"))):
+                tk.Label(body, text=text, bg=theme.PANEL, fg=theme.FAIL, font=font, justify="center",
+                         wraplength=720).pack(padx=30, pady=(12, 0))
         tk.Label(body, text=f"{' and '.join(axes)} → P2", bg=theme.PANEL, fg=T.L_TEXT,
                  font=_font(18, True)).pack(padx=30, pady=(16, 6))
         for text, font in (("Please wait - the console is locked until homing is complete.", _font(16, True)),
@@ -984,7 +991,7 @@ class TestConsolePage(tk.Frame):
                     self._set_status(f"Not ready for labels: {ev[1]}", theme.FAIL, 10)
             elif kind == "open_home":
                 if ev[1] == "start":
-                    self._show_homing_popup(ev[2])
+                    self._show_homing_popup(ev[2], power=len(ev) > 3 and ev[3] == "power")
                 else:
                     self._close_homing_popup(ev[2], ev[3])
             elif kind == "fault" and ev[1]:

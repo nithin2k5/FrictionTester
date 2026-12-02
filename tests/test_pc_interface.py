@@ -633,6 +633,82 @@ def test_home_on_open_off_by_default_and_blocked_without_writes():
     assert not [e for e in r.events if e[0] == "open_home"]          # nothing started: no popup
 
 
+def _power_cut(r, lose_origin=True):
+    """The machine loses power: the PLC stops answering and the drives forget their origin."""
+    r.sim.connected = False
+    r.run(0.3)
+    for a in r.sim.axes.values():
+        a.origin_complete = not lose_origin and a.origin_complete
+        if lose_origin:
+            a.pos += 300
+
+
+def test_power_back_homes_the_axes_not_at_origin_with_the_popup():
+    r = Rig(cfg={"home_on_reconnect": True})
+    r.run(0.3)
+    _power_cut(r)
+    assert not r.ctl.manual                                       # nothing sent while the PLC is off
+    r.sim.axes["select"].origin_complete = True                   # SELECT happened to keep its origin
+    r.sim.connected = True
+    r.run(0.2)
+    assert set(r.ctl.manual) == {"shift"}
+    start = [e for e in r.events if e[:2] == ("open_home", "start")]
+    assert start == [("open_home", "start", ["SHIFT"], "power")]
+    r.until(lambda: not r.ctl.manual)
+    end = [e for e in r.events if e[:2] == ("open_home", "end")]
+    assert len(end) == 1 and end[0][2] is True
+    assert r.sim.starts["shift"]["home"] == 1 and r.sim.starts["select"]["home"] == 0
+    assert r.sim.axes["shift"].origin_complete and r.ctl.recover_home is None and r.requests_clear()
+
+
+def test_power_back_with_axes_at_origin_does_not_home():
+    r = Rig(cfg={"home_on_reconnect": True})
+    _power_cut(r, lose_origin=False)
+    r.sim.connected = True
+    r.run(0.5)
+    assert not r.ctl.manual and r.sim.starts["shift"]["home"] == 0
+    assert any("both axes at origin" in m for m in r.messages())
+    assert not [e for e in r.events if e[0] == "open_home"]
+
+
+def test_power_back_waits_for_the_servo_drives():
+    r = Rig(cfg={"home_on_reconnect": True})
+    _power_cut(r)
+    for a in r.sim.axes.values():
+        a.servo = False
+    r.sim.connected = True
+    r.run(2.0)
+    assert not r.ctl.manual and any("servo drives are starting" in m for m in r.messages())
+    for a in r.sim.axes.values():
+        a.servo = True
+    r.run(0.2)
+    assert set(r.ctl.manual) == {"shift", "select"}
+
+
+def test_power_lost_mid_operation_homes_only_after_stop():
+    r = Rig(cfg={"home_on_reconnect": True})
+    r.ctl.submit("home", "shift")
+    r.until(lambda: r.ctl.manual.get("shift") is not None and r.ctl.manual["shift"].state == "running")
+    _power_cut(r)
+    assert r.ctl.fault                                            # latched: machine state unknown
+    r.sim.connected = True
+    r.run(1.0)
+    assert not [e for e in r.events if e[:2] == ("open_home", "start")]
+    assert any("press STOP" in m for m in r.messages())
+    r.ctl.submit("stop")                                          # acknowledges the fault
+    r.until(lambda: [e for e in r.events if e[:2] == ("open_home", "start")])
+    r.until(lambda: not r.ctl.manual)
+    assert all(a.origin_complete for a in r.sim.axes.values()) and r.ctl.fault is None
+
+
+def test_power_back_homing_off_by_default():
+    r = Rig()
+    _power_cut(r)
+    r.sim.connected = True
+    r.run(1.0)
+    assert not r.ctl.manual and r.sim.starts["shift"]["home"] == 0
+
+
 def test_home_refused_when_permission_off_but_origin_on():
     r = Rig()
     r.confirm_params()

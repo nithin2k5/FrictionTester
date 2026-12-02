@@ -176,6 +176,7 @@
       "mt_parallel_verified": false,
       "home_before_test": "if_not_referenced",
       "home_on_open": true,
+      "home_on_reconnect": true,
       "fixture_checks": {
         "select": [],
         "shift": []

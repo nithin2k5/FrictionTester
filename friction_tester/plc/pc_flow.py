@@ -479,6 +479,11 @@ class PcController:
         self.deferred_params = None
         # Home both axes once, on the first good status read after the Test Console opens
         self.home_on_open = bool(cfg.get("home_on_open", False))
+        # After the PLC link drops and returns (power cut): home the axes that are not at origin.
+        # recover_home = the time the link came back while that check is still due (None = not due).
+        self.home_on_reconnect = bool(cfg.get("home_on_reconnect", False))
+        self.recover_home = None
+        self._recover_waiting = None    # last "waiting for ..." reason reported (once each)
         self.pending_run = None         # RUN waiting for both axes to reach origin
         # Auto-arm (the Test Console sends ("arm", info) while a model and target are set): when
         # idle - open homing done, no fault, no operation - the flow waits for the SELECT label,
@@ -568,6 +573,8 @@ class PcController:
         self.snap = snap
         if self.home_on_open and self.connected and snap is not None:
             self._home_on_open(now)
+        if self.recover_home is not None and self.connected and snap is not None:
+            self._home_after_link_loss(snap, now)
         self._check_jogs(now)
         self._check_params(snap, now)
         self._check_swap(snap, now)
@@ -602,6 +609,9 @@ class PcController:
                 self.jogs.clear()
                 self.connected = False
                 self.link.words = None
+                if self.home_on_reconnect:
+                    self.recover_home = "lost"           # checked when the link returns
+                    self._recover_waiting = None
                 if self.busy():
                     self._latch("PLC connection lost during operation - machine state unknown")
                 self._msg("PLC connection lost - running operations are not confirmed and will not be "
@@ -1003,6 +1013,52 @@ class PcController:
         self._open_home_done = []
         if self.open_homing:
             self._emit("open_home", "start", [pp.AXIS_NAME[a] for a in pp.AXES if a in self.open_homing])
+
+    def _home_after_link_loss(self, snap, now):
+        """The PLC link came back after it was lost (power cut, PLC restart, cable): make
+        sure both axes are at origin, and home the ones that are not (home_on_reconnect).
+
+        Waits - reporting each reason once - while an operation or part is still active,
+        a fault is latched or PC request bits were found ON (STOP clears those), and,
+        for up to timeouts.power_up seconds, until the drives report servo ON.
+        """
+        if self.recover_home == "lost":
+            self.recover_home = now                   # the link is back from here
+            self.log.log("HOME", "PLC link back - checking origin")
+        why = None
+        if self.busy() or self.open_homing:
+            why = "an operation from before the power loss is still active - press STOP"
+        elif self.fault:
+            why = f"fault latched ({self.fault}) - inspect the machine and press STOP"
+        elif self.stale:
+            why = "PC request bits are ON in the PLC - press STOP"
+        elif (now - self.recover_home < float(self.timeouts.get("power_up", 20.0))
+              and not all(snap.st(a, "servo_on") is True for a in pp.AXES)):
+            why = "the servo drives are starting"
+        if why:
+            if why != self._recover_waiting:
+                self._recover_waiting = why
+                self._msg(f"PLC back after a power / connection loss: origin check waits - {why}", "busy")
+            return
+        self.recover_home, self._recover_waiting = None, None
+        away = [a for a in pp.AXES if snap.st(a, "origin_complete") is not True]
+        if not away:
+            self.log.log("HOME", "PLC link back - both axes at origin")
+            self._msg("PLC back after a power / connection loss - both axes at origin", "pass")
+            return
+        blocker = self.link.write_blocker()
+        if blocker:
+            self._msg(f"PLC back: {' and '.join(pp.AXIS_NAME[a] for a in away)} not at origin and "
+                      f"cannot be homed - {blocker}", "fail")
+            return
+        self.log.log("HOME", "PLC link back - homing the axes not at origin", axes=",".join(away))
+        for axis in away:
+            self._cmd_manual("home", axis, now)
+        self.open_homing = {a for a in away if a in self.manual}
+        self._open_home_done = []
+        if self.open_homing:
+            self._emit("open_home", "start", [pp.AXIS_NAME[a] for a in pp.AXES if a in self.open_homing],
+                       "power")
 
     def _open_home_finished(self, axis, ok, message):
         """One axis of the automatic home on open ended; the last one ends the homing:
