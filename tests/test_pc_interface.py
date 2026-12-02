@@ -1841,13 +1841,13 @@ def _check_report_page(stored, curve, row):
         plots = [w for w in big.winfo_children() if isinstance(w, report_page.LoadStrokePlot)]
         assert len(plots) == 1 and plots[0].series["PULL"]["x"] == page.plot.series["PULL"]["x"]
         big.destroy()
-        root.update()
+        root.update_idletasks()     # no event handling: a queued reload would race
         assert not page.spike_box.winfo_manager()                           # no limit: no spike box
         many = [{"dir": "pull", "x": float(i), "load": 0.61 + i / 100, "color": "#1565c0"} for i in range(12)]
         spiked = dict(stored, spike_limit=0.5, spikes=many + [
             {"dir": "push", "x": -3.0, "load": -0.72, "color": "#d84315"}])
         page.show_graph(spiked)
-        root.update()
+        root.update_idletasks()     # no event handling: a queued reload would race
         text = page.spike_box.text.get("1.0", "end-1c").split("\n")
         assert text[0].startswith("PULL spikes (12): 0.61 kgf @ 0.0 mm") and "0.72 kgf @ 11.0 mm" in text[0]
         assert text[1] == "PUSH spikes (1): -0.72 kgf @ -3.0 mm"             # every value is in the box
@@ -2035,17 +2035,44 @@ def test_spike_limit_marks_each_excursion_and_counts_them():
         panel.on_save = lambda: saved.append(dict(cfg))
         assert not hasattr(panel, "spike_count")                      # no Count box: it is logged
         assert panel.spike_ent.get() == "1.00" and panel.plot.spike_limit == 1.0
-        panel.spike_ent.delete(0, "end")
-        panel.spike_ent.insert(0, "2")
-        panel._apply_spike_limit()
-        assert panel.plot.spike_limit == 2.0 and cfg["spike_limit"] == 2.0 and saved
-        assert panel.read_conditions()["spike_limit"] == 2.0          # goes with the part's conditions
-        panel.spike_ent.delete(0, "end")
-        panel.spike_ent.insert(0, "abc")                              # refused, limit kept
-        panel._apply_spike_limit()
+        from friction_tester.ui import login
+        asked, answer = [], [False]
+        login_saved = login.ask_login
+        login.ask_login = lambda master, page, action: (asked.append(action), answer[0])[1]
+        try:
+            def type_(text):
+                panel.spike_ent.delete(0, "end")
+                panel.spike_ent.insert(0, text)
+            type_("2")
+            panel._spike_ent_reset()                                  # left without Enter: not saved
+            assert panel.spike_ent.get() == "1.00" and not asked and cfg["spike_limit"] == 1.0
+            type_("2")
+            assert panel._apply_spike_limit() is False                # sign-in cancelled
+            assert asked == ["SELECT CABLE spike limit: 1.00 kgf -> 2.00 kgf"]
+            assert cfg["spike_limit"] == 1.0 and panel.plot.spike_limit == 1.0 and not saved
+            assert panel.spike_ent.get() == "1.00"                    # saved value back
+            answer[0] = True
+            type_("2")
+            assert panel._apply_spike_limit() is True                 # signed in: saved
+            assert panel.plot.spike_limit == 2.0 and cfg["spike_limit"] == 2.0 and saved
+            assert panel.spike_ent.get() == "2.00"
+            assert panel.read_conditions()["spike_limit"] == 2.0      # goes with the part's conditions
+            asked.clear()
+            type_("2.0")
+            assert panel._apply_spike_limit() is False and not asked  # unchanged: no sign-in
+            type_("abc")                                              # refused before any sign-in
+            assert panel._apply_spike_limit() is False and not asked
+            assert str(panel.spike_ent["highlightbackground"]) == str(theme_fail())
+        finally:
+            login.ask_login = login_saved
         assert panel.plot.spike_limit == 2.0 and cfg["spike_limit"] == 2.0
     finally:
         root.destroy()
+
+
+def theme_fail():
+    from friction_tester.ui.theme import light
+    return light.FAIL
 
 
 def test_spikes_are_counted_and_logged_with_the_result():

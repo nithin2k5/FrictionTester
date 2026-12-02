@@ -170,8 +170,12 @@ class CablePanel(tk.Frame):
         self.spike_ent.pack(side="right")
         tk.Label(top, text="Spike limit", bg=theme.PANEL, fg=T.L_TEXT,
                  font=_font(9, True)).pack(side="right", padx=(10, 4))
-        for ev in ("<Return>", "<KP_Enter>", "<FocusOut>"):
+        # Enter saves, after a sign-in; leaving the box without Enter puts the saved value back
+        self._spike_asking = False
+        for ev in ("<Return>", "<KP_Enter>"):
             self.spike_ent.bind(ev, lambda _e: self._apply_spike_limit())
+        self.spike_ent.bind("<FocusOut>", lambda _e: self._spike_ent_reset())
+        self.spike_ent.bind("<Escape>", lambda _e: self._spike_ent_reset())
         tk.Label(top, text=title, bg=theme.PANEL, fg=T.L_TEXT, font=_font(14)).pack(side="left", expand=True)
         tk.Frame(self, bg=theme.BORDER, height=1).pack(fill="x", padx=8)
         self.model_lbl = tk.Label(self, text="", bg=theme.PANEL, fg=theme.HEADER_FG,
@@ -237,9 +241,11 @@ class CablePanel(tk.Frame):
         return tk.Label(parent, text=text, bg=theme.PANEL, fg=fg, font=_font(8))
 
     def _apply_spike_limit(self):
-        """Spike limit box -> the graph's limit lines and settings.json (the next result logs
-        its spikes against it).
-        Blank = no limit; anything else must be a number above 0."""
+        """Enter in the Spike limit box: after a sign-in (Admin page users or the recovery
+        account) the limit goes to the graph's limit lines and settings.json (the next result
+        logs its spikes against it). Cancel or a failed sign-in puts the saved value back.
+        Blank = no limit; anything else must be a number above 0. True when saved."""
+        from .login import ask_login
         text = self.spike_ent.get().strip()
         try:
             limit = abs(float(text)) if text else None
@@ -247,13 +253,37 @@ class CablePanel(tk.Frame):
             limit = "bad"
         if limit == "bad" or limit == 0:
             self.spike_ent.config(highlightbackground=theme.FAIL)
-            return
+            return False
         self.spike_ent.config(highlightbackground=T.L_BORDER)
+        old = self.cfg.get("spike_limit")
+        if limit == old:
+            self._spike_ent_reset()
+            return False
+        show = lambda v: "none" if v is None else f"{v:.2f} kgf"
+        self._spike_asking = True                # the sign-in takes the focus: keep the typed value
+        try:
+            ok = ask_login(self, "Test Console", f"{self.title} spike limit: {show(old)} -> {show(limit)}")
+        finally:
+            self._spike_asking = False
+        if not ok:
+            self._spike_ent_reset()
+            return False
+        self.cfg["spike_limit"] = limit
         self.plot.set_spike_limit(limit)
-        if limit != self.cfg.get("spike_limit"):
-            self.cfg["spike_limit"] = limit
-            if self.on_save:
-                self.on_save()
+        self._spike_ent_reset()
+        if self.on_save:
+            self.on_save()
+        return True
+
+    def _spike_ent_reset(self):
+        """Show the saved spike limit again (an edit not confirmed with Enter is dropped)."""
+        if self._spike_asking:
+            return
+        v = self.cfg.get("spike_limit")
+        self.spike_ent.delete(0, "end")
+        if v is not None:
+            self.spike_ent.insert(0, f"{v:.2f}")
+        self.spike_ent.config(highlightbackground=T.L_BORDER)
 
     def _show_model(self, model):
         self.model_lbl.config(text=f"Model  {model}" if model else "Model  —")
