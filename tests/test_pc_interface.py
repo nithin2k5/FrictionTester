@@ -1025,6 +1025,55 @@ def test_closing_with_writes_off_leaves_the_words_alone():
     assert _jog_bit(r, "shift", "jog_left_low")
 
 
+def test_closing_turns_the_servo_off_so_the_axes_move_by_hand():
+    r = Rig(cfg={"servo_off_on_close": True})
+    r.run(0.3)
+    r.ctl.stop_thread()
+    r.ctl._run()                                       # app close
+    assert (r.sim.D[4100] >> 15) & 1 and not (r.sim.D[4100] >> 7) & 1 and not (r.sim.D[4100] >> 11) & 1
+    r.clock.t += 0.1
+    r.sim.advance(0.1)
+    assert not any(a.servo for a in r.sim.axes.values())
+
+
+def test_reopening_hands_the_servo_back_then_homes():
+    r = Rig(cfg={"servo_off_on_close": True})
+    r.ctl.stop_thread()
+    r.ctl._run()                                       # closed: servo OFF
+    r.clock.t += 0.1
+    r.sim.advance(0.1)
+    for a in r.sim.axes.values():
+        a.origin_complete = False                      # moved by hand while the app was closed
+        a.pos += 300
+    assert not any(a.servo for a in r.sim.axes.values())
+    s = Rig.__new__(Rig)                               # the app opens again on the same PLC
+    s.__dict__.update(r.__dict__)
+    s.link = PcLink(r.sim, r.log, owner_confirmed=True, internal_enabled=True)
+    s.ctl = PcController(s.link, dict(timeouts={"stroke": 5.0, "home": 10.0}, home_on_open=True,
+                                      servo_off_on_close=True, home_before_test="if_not_referenced",
+                                      measurement=dict(RULES), mt_parallel_verified=True,
+                                      stroke_completion="internal_flags"),
+                         s.log, s.sampler, clock=s.clock)
+    s.events = []
+    s.step()
+    assert not (r.sim.D[4100] >> 15) & 1               # M0700F cleared on connect
+    assert any("Servo switched back on" in m for m in s.messages())
+    s.until(lambda: s.ctl.manual or not s.ctl.home_on_open)
+    assert set(s.ctl.manual) == {"shift", "select"}    # homed once the servo was ON again
+    s.until(lambda: not s.ctl.manual)
+    assert all(a.servo and a.origin_complete for a in r.sim.axes.values())
+    assert s.ctl.fault is None
+
+
+def test_servo_stays_on_after_close_when_turned_off_in_settings():
+    r = Rig()
+    r.ctl.stop_thread()
+    r.ctl._run()
+    r.clock.t += 0.1
+    r.sim.advance(0.1)
+    assert all(a.servo for a in r.sim.axes.values()) and not (r.sim.D[4100] >> 15) & 1
+
+
 def test_jog_needs_the_write_gate():
     r = Rig(verified=False)
     r.ctl.submit("jog", "shift", "jog_left_low")

@@ -208,6 +208,13 @@ class PcLadderSim:
                 if r and not self._last_req[axis][kind]:
                     self.requests_seen[axis][kind] += 1
                 self._last_req[axis][kind] = r
+            # servo rung [p27-28]: M0700F ON (manual PC branch) -> servo follows M07007 / M0700B;
+            # back to automatic (M0700F OFF) -> T0050 turns it on again
+            enable = bool((self.D[4100] >> (7 if axis == "X" else 11)) & 1)
+            if m0700f:
+                a.servo, a.servo_freed = enable, True
+            elif getattr(a, "servo_freed", False):
+                a.servo, a.servo_freed = True, False
             reset_bit = 10 if axis == "X" else 14
             if (self.D[4100] >> reset_bit) & 1 and not self.local[axis] and self.alarm_clearable[axis]:
                 a.alarm_normal = True                       # P00033 / P00037 pulse

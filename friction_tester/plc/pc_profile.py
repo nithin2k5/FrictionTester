@@ -222,6 +222,15 @@ MEAS_STEP_BITS = {cable: MEAS_STEP_BITS[DRIVE_OF[cable]] for cable in AXES}
 INTERNAL_COMPLETE = {cable: INTERNAL_COMPLETE[DRIVE_OF[cable]] for cable in AXES}
 PARAMS = [(_cable_of[drive], key, label, dest, scaling) for drive, key, label, dest, scaling in PARAMS]
 
+# Servo hand-off on close [p27-28]: P00030 = (M00105 AND M00109) OR (NOT M00105 AND M0700F AND
+# M07007) OR (NOT M00105 AND T0050); the automatic branch (M0700F OFF) keeps servo ON. The app
+# selects the manual PC branch (M0700F ON) with both servo enables (M07007 SHIFT drive, M0700B
+# SELECT drive) OFF so the axes are free while it is closed, and clears M0700F again on connect.
+MANUAL_BRANCH = (0, 15)                       # M0700F
+SERVO_ENABLE = ((0, 7), (0, 11))              # M07007, M0700B
+SERVO_FREE = {MANUAL_BRANCH: True, **{b: False for b in SERVO_ENABLE}}
+SERVO_AUTO = {MANUAL_BRANCH: False, **{b: False for b in SERVO_ENABLE}}
+
 # Request bits the app must never leave set by accident (motion requests, jog and
 # alarm reset).
 MOTION_BITS = {(axis, op): COMMANDS[axis][op] for axis in AXES for op in COMMANDS[axis]}
@@ -263,7 +272,9 @@ UNRESOLVED = [
     "Units: speeds/travel/limits are scaled x100 and measurement start x10 into positioning counts; "
     "counts per mm and speed units are machine calibration.",
     "Alarm reset: required pulse length (drive requirement) and whether one pulse clears each fault class.",
-    "M0700F, M07007, M0700B, M07008, M0700C: coupled mode/servo/torque-limit/lamp outputs - not written.",
+    "M0700F, M07007, M0700B: written only for the servo hand-off on close (M0700F ON, enables OFF) and "
+    "cleared on connect - that M0700F ON with the enables OFF really drops servo (T0050 branch) is to be "
+    "seen on the machine. M07008, M0700C: torque-limit / lamp outputs - not written.",
     "Fixture order, sensor confirmations and clamp polarity; both clamp PC branches use M00205 [p28].",
     "Printing P00038 is triggered by M07000->M07002 / M07003->M07004 [p32-33]; fixture bits not written.",
     "MT: simultaneous SHIFT/SELECT motion (clearance, fixtures, drives, acquisition) not verified.",

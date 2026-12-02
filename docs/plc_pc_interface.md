@@ -87,7 +87,14 @@ alarm-normal input is already ON; if alarm-normal does not return it is reported
 **M07008 is not alarm reset**: it drives SHIFT torque-limit P00031 (with M0700F, p27) and green lamp
 P0002D (p29). M0700C drives SELECT torque-limit P00035 (with M0700F, p28). M0700F selects the manual/
 automatic PC branches (servo enable via M07007 / M0700B only in the manual branch; with M0700F OFF the
-automatic branch keeps servo enable asserted; D00490 = 100 while OFF). None of these is written.
+automatic branch keeps servo enable asserted; D00490 = 100 while OFF). M07008 / M0700C are not written.
+
+**Servo hand-off on close** (`machine_profile.servo_off_on_close`, on by default): closing the app
+writes M0700F ON with M07007 / M0700B OFF, so the servo drops and the axes can be moved by hand while
+the app is closed. On the next connect the app finds M0700F ON, clears M0700F and both enables (the
+automatic branch turns servo ON again via T0050), and home on open waits — up to `timeouts.power_up`
+— for both drives to report servo ON before homing. Not yet seen on the machine: that the T0050
+branch really drops with M0700F ON (if it does not, the servo simply stays ON after closing).
 
 ### Handshakes (axis_ops.py)
 

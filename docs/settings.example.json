@@ -177,6 +177,7 @@
       "home_before_test": "if_not_referenced",
       "home_on_open": true,
       "home_on_reconnect": true,
+      "servo_off_on_close": true,
       "fixture_checks": {
         "select": [],
         "shift": []

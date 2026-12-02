@@ -483,6 +483,10 @@ class PcController:
         # recover_home = the time the link came back while that check is still due (None = not due).
         self.home_on_reconnect = bool(cfg.get("home_on_reconnect", False))
         self.recover_home = None
+        # Closing hands the servo off (M0700F ON, enables OFF) so the axes move freely by hand;
+        # connecting hands it back to the PLC's automatic branch. connected_at: last attach time.
+        self.servo_off_on_close = bool(cfg.get("servo_off_on_close", False))
+        self.connected_at = None
         self._recover_waiting = None    # last "waiting for ..." reason reported (once each)
         self.pending_run = None         # RUN waiting for both axes to reach origin
         # Auto-arm (the Test Console sends ("arm", info) while a model and target are set): when
@@ -541,6 +545,12 @@ class PcController:
                              bits=",".join(pp.m_address(700, i, n) for i, n in cleared))
         except Exception as exc:
             self.log.log("RELEASE-FAIL", f"application closing: jogs: {exc}")
+        if self.servo_off_on_close:
+            try:
+                self.link.set_bits_fresh(pp.SERVO_FREE, "application closing: servo OFF (M0700F ON, M07007/M0700B OFF)")
+                self.log.log("SERVO", "OFF on close - axes free to move by hand")
+            except Exception as exc:
+                self.log.log("RELEASE-FAIL", f"application closing: servo off: {exc}")
 
     def _emit(self, kind, *data):
         self.events.put((kind,) + data)
@@ -624,6 +634,8 @@ class PcController:
                 self._link_failed(exc, f"command-word read {pp.CMD_WORDS[0]}-{pp.CMD_WORDS[-1]}")
                 return
             self.connected = True
+            self.connected_at = now
+            self._servo_back_to_plc()
             if self.link_error:
                 self.log.log("LINK-OK", "PLC reads work again", was=self.link_error)
             self.link_error = None
@@ -991,6 +1003,27 @@ class PcController:
             return "internal_flags" if self.link.internal_enabled else "position_fallback"
         return self.completion
 
+    def _servo_back_to_plc(self):
+        """The servo was handed off when the app last closed (M0700F ON in the adopted
+        command words): clear M0700F and the enables so the PLC's automatic branch turns
+        servo ON again before anything moves."""
+        words = self.link.words
+        if not words or not (words[0] >> pp.MANUAL_BRANCH[1]) & 1:
+            return
+        try:
+            self.link.set_bits_fresh(pp.SERVO_AUTO, "servo back to the PLC (M0700F OFF)")
+        except Exception as exc:
+            self.log.log("SERVO", f"could not hand the servo back: {exc}")
+            self._msg(f"Servo is OFF from the last close and could not be switched back on: {exc}", "fail")
+            return
+        self.log.log("SERVO", "handed back to the PLC on connect")
+        self._msg("Servo switched back on (it was released when the app closed)", "busy")
+
+    def _servo_starting(self, snap, now, since):
+        """True while the drives have not reported servo ON yet, up to timeouts.power_up after `since`."""
+        return (since is not None and now - since < float(self.timeouts.get("power_up", 20.0))
+                and not all(snap.st(a, "servo_on") is True for a in pp.AXES))
+
     def _home_on_open(self, now):
         """One automatic home of both axes after the Test Console opens (home_on_open).
 
@@ -998,6 +1031,8 @@ class PcController:
         Skipped (and reported) if PC request bits were found ON in the PLC; every
         other refusal comes from the normal home checks.
         """
+        if self.snap is not None and self._servo_starting(self.snap, now, self.connected_at):
+            return                                    # servo coming back on: home once it is ON
         self.home_on_open = False
         if self.stale:
             self._msg("Automatic home on open skipped: PC request bits are ON in the PLC - "
@@ -1032,8 +1067,7 @@ class PcController:
             why = f"fault latched ({self.fault}) - inspect the machine and press STOP"
         elif self.stale:
             why = "PC request bits are ON in the PLC - press STOP"
-        elif (now - self.recover_home < float(self.timeouts.get("power_up", 20.0))
-              and not all(snap.st(a, "servo_on") is True for a in pp.AXES)):
+        elif self._servo_starting(snap, now, self.recover_home):
             why = "the servo drives are starting"
         if why:
             if why != self._recover_waiting:

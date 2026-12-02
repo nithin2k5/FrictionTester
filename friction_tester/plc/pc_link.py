@@ -208,6 +208,30 @@ class PcLink:
             self.uncertain = False
         return on
 
+    def set_bits_fresh(self, changes, reason=""):
+        """Like set_bits, but re-reads D04100-D04102 from the PLC first (for bits the app
+        does not otherwise track). Returns True if a word was written."""
+        blocker = self.write_blocker()
+        if blocker:
+            raise WriteBlocked(blocker)
+        wrote = False
+        with self._lock:
+            words = [int(w) for w in self.backend.read_words(pp.CMD_WORDS[0], 3)]
+            for idx in range(3):
+                new = words[idx]
+                for (i, n), on in changes.items():
+                    if i == idx:
+                        new = (new | (1 << n)) if on else (new & ~(1 << n) & 0xFFFF)
+                if new != words[idx]:
+                    self.backend.write_words(pp.CMD_WORDS[idx], [new])
+                    self.log.log("WRITE", reason, word=pp.CMD_WORDS[idx],
+                                 old=f"{words[idx]:04X}", new=f"{new:04X}")
+                    words[idx] = new
+                    wrote = True
+            self.words = words
+            self.uncertain = False
+        return wrote
+
     def requested(self, idx, n):
         return self.words is not None and bool((self.words[idx] >> n) & 1)
 

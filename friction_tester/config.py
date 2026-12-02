@@ -207,6 +207,7 @@ DEFAULT_SETTINGS = {
             "result_hold_s": 2.0,                 # s after SHIFT before the part is logged and the console reset
             "home_on_open": True,                 # home both axes once when the Test Console connects
             "home_on_reconnect": True,            # PLC back after a power / link loss: home axes not at origin
+            "servo_off_on_close": True,           # closing turns servo OFF so the axes move by hand
             # Status names (pc_profile.STATUS) that must be ON before a cable routine, e.g.
             # ["clamp_on"]. Empty = no fixture check configured (shown in the result evidence).
             "fixture_checks": {"select": [], "shift": []},
