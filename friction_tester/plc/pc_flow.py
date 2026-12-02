@@ -376,7 +376,11 @@ def evaluate_axis(strokes, cond, mcfg):
         if not inside:
             ng.append(f"Val {val:.3f} outside {lo}..{hi} ({bounds})")
     verdict = "INCOMPLETE" if incomplete else ("NG" if ng else "OK")
-    curve = dict(graph_curve(strokes[-1].get("pull"), strokes[-1].get("push"), cond.get("stroke"))
+    # The stored graph is the one the Test Console drew: its graph samples (the NI card load
+    # with graph_force = "daq"), else the result samples
+    drawn = (strokes[-1].get("graph") or {}) if strokes else {}
+    gsrc = {d: drawn.get(d) or (strokes[-1].get(d) if strokes else None) for d in ("pull", "push")}
+    curve = dict(graph_curve(gsrc["pull"], gsrc["push"], cond.get("stroke"))
                  if strokes else {"pull": [], "push": []},
                  stroke=cond.get("stroke"), positions=positions, limits=[lo, hi])
     # Spikes on the drawn graph past the cable's Spike limit (Test Console): logged, not judged
@@ -478,17 +482,22 @@ class CableRoutine:
         cap = self.capture
         samples = self.sampler.stop(cap)
         self.capture = None
+        # what the Test Console graph drew (the NI card load when graph_force = "daq"): the
+        # stored Report graph is built from these, not from the result samples
+        self.last_graph = list(getattr(cap, "graph", None) or [])
         if getattr(cap, "last_error", None):
             self.read_errors.add(f"{cap.kind.upper()} read error: {cap.last_error}")
         return samples
 
     def stroke_done(self, kind, samples):
+        graph = getattr(self, "last_graph", None) or []
         if kind == "pull":
-            self.strokes.append({"pull": samples or [], "push": []})
+            self.strokes.append({"pull": samples or [], "push": [], "graph": {"pull": graph, "push": []}})
         else:
             if not self.strokes:
-                self.strokes.append({"pull": [], "push": []})
+                self.strokes.append({"pull": [], "push": [], "graph": {"pull": [], "push": []}})
             self.strokes[-1]["push"] = samples or []
+            self.strokes[-1].setdefault("graph", {"pull": [], "push": []})["push"] = graph
 
 
 # ------------------------------------------------------------------ controller

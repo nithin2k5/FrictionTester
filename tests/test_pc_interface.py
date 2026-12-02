@@ -2029,6 +2029,24 @@ def test_spikes_are_counted_and_logged_with_the_result():
     assert row["TR_SPIKE_LIMIT"] is None and row["TR_SPIKE_COUNT"] is None and row["TR_SPIKES"] is None
 
 
+def test_stored_graph_is_the_drawn_graph_not_the_result_samples():
+    """graph_force = "daq": the Test Console draws the NI card load; the Report graph
+    (and the spikes logged) must come from those same samples, not the serial result load."""
+    from friction_tester.plc.pc_flow import graph_curve
+    result = {"pull": [(i * 0.02, 0.30, 40.0 + i * 0.2) for i in range(111)],     # flat serial load
+              "push": [(i * 0.02, -0.30, 62.0 - i * 0.2) for i in range(111)]}
+    drawn = {"pull": [(i * 0.001, 0.30 + (1.0 if 800 <= i < 1200 else 0), 40.0 + i * 0.01) for i in range(2200)],
+             "push": [(i * 0.001, -0.30, 62.0 - i * 0.01) for i in range(2200)]}
+    cond = dict(COND, load_min=0.0, load_max=1.0, stroke=22.0, spike_limit=0.7)
+    res = evaluate_axis([dict(result, graph=drawn)], cond, RULES)
+    expect = graph_curve(drawn["pull"], drawn["push"], 22.0)
+    assert res["curve"]["pull"] == expect["pull"] and res["curve"]["push"] == expect["push"]
+    assert res["spike_count"] == 1                                    # the spike only the NI card saw
+    assert res["max"] == 0.30                                         # results still judge the result load
+    plain = evaluate_axis([result], cond, RULES)                      # no graph samples: the result load
+    assert plain["curve"]["pull"] == graph_curve(result["pull"], result["push"], 22.0)["pull"]
+
+
 def test_results_table_gets_the_spike_columns_on_upgrade():
     from friction_tester import db
 
