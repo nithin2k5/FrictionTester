@@ -99,7 +99,8 @@ class App:
            so one stuck driver can't keep the others open)
         5. destroy the window
 
-        Nothing is written to the PLC; a running machine cycle is left to the machine.
+        Only releases are written to the PLC (request bits and every PC jog bit go OFF);
+        a running machine cycle is left to the machine.
         """
         if self._closing:
             return
@@ -132,7 +133,9 @@ class App:
         threads = list(getattr(page, "shutdown", lambda: [])() or [])
         if self._autoconnect_thread:
             threads.append(self._autoconnect_thread)
-        deadline = time.monotonic() + 2.0
+        # Long enough for the PC controller to finish a poll on a slow link (1 s Modbus
+        # timeouts) and then write its jog / request-bit release before the PLC is closed.
+        deadline = time.monotonic() + 5.0
         for t in threads:
             t.join(max(0.0, deadline - time.monotonic()))
         # A part's result rows still going to TBL_TEST_RESULTS: give them time to land.

@@ -1971,8 +1971,9 @@ class TestConsolePage(tk.Frame):
     def shutdown(self):
         """Stop all background work before the devices are closed (app close).
 
-        Nothing is written to the PLC: a running machine cycle is left to the
-        machine. Returns the worker threads to wait for. Safe to call twice.
+        Only releases are written to the PLC (the controller clears its request
+        bits and every PC jog bit on the way out); a running machine cycle is left
+        to the machine. Returns the worker threads to wait for. Safe to call twice.
         """
         if getattr(self, "_shut_down", False):
             return []

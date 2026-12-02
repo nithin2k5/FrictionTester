@@ -183,6 +183,31 @@ class PcLink:
                                  old=f"{self.words[idx]:04X}", new=f"{new[idx]:04X}")
                     self.words[idx] = new[idx]
 
+    def clear_all_jogs(self, reason=""):
+        """Re-read D04100-D04102 from the PLC and clear every PC jog bit that is ON,
+        whoever set it (this session, a crashed one, a lost link). Releasing a
+        hold-to-jog bit only ever stops motion. Returns the bits cleared."""
+        blocker = self.write_blocker()
+        if blocker:
+            raise WriteBlocked(blocker)
+        jog_bits = {pp.COMMANDS[axis][op] for axis in pp.AXES for op in pp.JOG_OPS}
+        with self._lock:
+            words = [int(w) for w in self.backend.read_words(pp.CMD_WORDS[0], 3)]
+            on = sorted(b for b in jog_bits if (words[b[0]] >> b[1]) & 1)
+            for idx in range(3):
+                new = words[idx]
+                for i, n in on:
+                    if i == idx:
+                        new &= ~(1 << n) & 0xFFFF
+                if new != words[idx]:
+                    self.backend.write_words(pp.CMD_WORDS[idx], [new])
+                    self.log.log("WRITE", reason or "clear jogs", word=pp.CMD_WORDS[idx],
+                                 old=f"{words[idx]:04X}", new=f"{new:04X}")
+                    words[idx] = new
+            self.words = words
+            self.uncertain = False
+        return on
+
     def requested(self, idx, n):
         return self.words is not None and bool((self.words[idx] >> n) & 1)
 

@@ -527,6 +527,15 @@ class PcController:
                 self._latch(f"controller error: {exc}")
             self._stop.wait(self.interval)
         self._release_everything("application closing")
+        # The PLC has no PC watchdog: a jog bit left ON keeps the axis jogging after the
+        # app is gone. Clear every jog bit actually ON in the PLC, not only the ones held here.
+        try:
+            cleared = self.link.clear_all_jogs("application closing: jog release")
+            if cleared:
+                self.log.log("JOG", "released on close",
+                             bits=",".join(pp.m_address(700, i, n) for i, n in cleared))
+        except Exception as exc:
+            self.log.log("RELEASE-FAIL", f"application closing: jogs: {exc}")
 
     def _emit(self, kind, *data):
         self.events.put((kind,) + data)

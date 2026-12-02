@@ -918,6 +918,37 @@ def test_jog_released_by_stop_and_on_reconnection_after_a_lost_link():
     assert not _jog_bit(r, "shift", "jog_right_low")                    # released on reconnection
 
 
+def test_closing_releases_a_held_jog_and_any_jog_bit_left_in_the_plc():
+    r = Rig()
+    r.confirm_params()
+    _hold(r, "shift", "jog_left_low", 0.4)
+    idx, n = pp.COMMANDS["select"]["jog_right_high"]
+    r.sim.D[4100 + idx] |= 1 << n                      # left ON by an earlier session / crash
+    r.ctl.stop_thread()
+    r.ctl._run()                                       # the loop's exit path (app close)
+    assert not _jog_bit(r, "shift", "jog_left_low")
+    assert not _jog_bit(r, "select", "jog_right_high")
+
+
+def test_clear_all_jogs_reads_the_plc_and_keeps_other_requests():
+    r = Rig()
+    pi, pn = pp.COMMANDS["shift"]["pull"]
+    ji, jn = pp.COMMANDS["select"]["jog_left_low"]
+    r.sim.D[4100 + pi] |= 1 << pn
+    r.sim.D[4100 + ji] |= 1 << jn
+    assert r.ctl.link.clear_all_jogs("test") == [(ji, jn)]
+    assert (r.sim.D[4100 + pi] >> pn) & 1 and not _jog_bit(r, "select", "jog_left_low")
+
+
+def test_closing_with_writes_off_leaves_the_words_alone():
+    r = Rig(verified=False)
+    idx, n = pp.COMMANDS["shift"]["jog_left_low"]
+    r.sim.D[4100 + idx] |= 1 << n
+    r.ctl.stop_thread()
+    r.ctl._run()
+    assert _jog_bit(r, "shift", "jog_left_low")
+
+
 def test_jog_needs_the_write_gate():
     r = Rig(verified=False)
     r.ctl.submit("jog", "shift", "jog_left_low")
