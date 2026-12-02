@@ -1810,8 +1810,17 @@ def _check_report_page(stored, curve, row):
         plots = [w for w in big.winfo_children() if isinstance(w, report_page.LoadStrokePlot)]
         assert len(plots) == 1 and plots[0].series["PULL"]["x"] == page.plot.series["PULL"]["x"]
         big.destroy()
+        assert page.spike_lbls["pull"]["text"] == "" and page.spike_lbls["push"]["text"] == ""   # no limit
+        page.show_graph(dict(stored, spike_limit=0.5, spikes=[
+            {"dir": "pull", "x": 2.0, "load": 0.61, "color": "#1565c0"},
+            {"dir": "push", "x": -3.0, "load": -0.72, "color": "#d84315"}]))
+        assert page.spike_lbls["pull"]["text"] == "PULL spikes (1): 0.61 kgf @ 2.0 mm"
+        assert page.spike_lbls["push"]["text"] == "PUSH spikes (1): -0.72 kgf @ -3.0 mm"
+        assert str(page.spike_lbls["pull"]["fg"]).lower() == report_page.PULL_COLOR
+        assert str(page.spike_lbls["push"]["fg"]).lower() == report_page.PUSH_COLOR
         page.show_graph(None)
         assert page.plot.series["PULL"]["x"] == [] and "No graph stored" in page.plot.note
+        assert page.spike_lbls["pull"]["text"] == ""
         assert page.enlarge_graph() is None                                  # nothing to enlarge
         assert page_record["detail"] and json.loads(row["GRAPH"]) == stored
     finally:
@@ -2008,6 +2017,7 @@ def test_spikes_are_counted_and_logged_with_the_result():
     res = evaluate_axis([{"pull": pull, "push": push}], cond, RULES)
     assert res["spike_limit"] == 0.7 and res["spike_count"] == 3
     assert [s["dir"] for s in res["spikes"]] == ["pull", "pull", "push"]
+    assert [s["color"] for s in res["spikes"]] == ["#1565c0", "#1565c0", "#d84315"]   # PULL blue, PUSH orange
     assert all(abs(s["load"]) > 0.7 for s in res["spikes"])
     assert res["curve"]["spike_limit"] == 0.7 and res["curve"]["spikes"] == res["spikes"]
     assert res["verdict"] == evaluate_axis([{"pull": pull, "push": push}],

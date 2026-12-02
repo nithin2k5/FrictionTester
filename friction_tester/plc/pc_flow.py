@@ -184,6 +184,7 @@ def join_at_turn(pull, push, half, close=False):
     return (px, py), (qx, qy)
 
 
+TRACE_COLOR = {"pull": "#1565c0", "push": "#d84315"}   # PULL / PUSH trace colours (graphs, spikes)
 GRAPH_PER_MM = 1.5       # graph points per mm of stroke: each is the mean of its samples
 
 
@@ -254,10 +255,11 @@ def spike_peaks(series, limit):
 
 def curve_spikes(curve, limit):
     """Spikes of a stored graph ({"pull": [[x, load]], "push": [...]}) as
-    [{"dir": "pull", "x": mm, "load": kgf}, ...] - the points the graph marks."""
+    [{"dir": "pull", "x": mm, "load": kgf, "color": "#1565c0"}, ...] - the points the graph
+    marks, each with the colour of its trace (TRACE_COLOR)."""
     series = [(d, [p[0] for p in curve.get(d) or []], [p[1] for p in curve.get(d) or []])
               for d in ("pull", "push")]
-    return [{"dir": d, "x": x, "load": y} for d, x, y in spike_peaks(series, limit)]
+    return [{"dir": d, "x": x, "load": y, "color": TRACE_COLOR[d]} for d, x, y in spike_peaks(series, limit)]
 
 
 def lvdt_follows(readings, expected):

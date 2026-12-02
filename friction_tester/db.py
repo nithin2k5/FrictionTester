@@ -241,7 +241,8 @@ RESULT_COLUMNS = (
 # Large JSON columns: not read by the result list
 BULK_COLUMNS = ("TR_DETAIL", "TR_SPIKES")
 # Spikes (Test Console Spike limit, PC profile): the limit (kgf), how many times the graph
-# went past it, and each marked spike [{"dir": "pull", "x": mm, "load": kgf}] (JSON).
+# went past it, and each marked spike [{"dir": "pull", "x": mm, "load": kgf, "color": "#1565c0"}]
+# (JSON; the colour is the trace's: PULL blue, PUSH orange).
 # Added after the first release: _migrate_results adds them to an existing table.
 SPIKE_COLUMNS = {"TR_SPIKE_LIMIT": "DECIMAL(14,3)", "TR_SPIKE_COUNT": "INT", "TR_SPIKES": "JSON"}
 

@@ -279,10 +279,10 @@ class LoadStrokePlot(tk.Frame):
                 if self.ylim[0] < v < self.ylim[1]:
                     _, py = self._to_px(0, v, w, h)
                     c.create_line(l, py, r, py, fill=SPIKE, dash=(6, 3))
-            for _name, x, y in self.spikes():
+            for name, x, y in self.spikes():          # ringed in the colour of its trace
                 px, py = self._to_px(x, y, w, h)
                 if l <= px <= r and t <= py <= b:
-                    c.create_oval(px - 6, py - 6, px + 6, py + 6, outline=SPIKE, width=2)
+                    c.create_oval(px - 6, py - 6, px + 6, py + 6, outline=self.series[name]["color"], width=2)
 
         if self.note:
             c.create_text(l + 8, b - 6, text=self.note, anchor="sw", fill=theme.FAIL, font=font,

@@ -45,8 +45,9 @@ NO_DATA = "—"      # shown for a value that was not measured (a measured zero 
 TESTING = "TESTING..."     # the OK / NG box while a cable is being tested
 VALUE_FG = "#0b3a75"     # measured values (dark blue, ISA-101: values stand out from labels)
 FIELD_BG = T.L_SUNKEN
-PULL_COLOR = "#1565c0"
-PUSH_COLOR = "#d84315"
+from ..plc.pc_flow import TRACE_COLOR
+PULL_COLOR = TRACE_COLOR["pull"]
+PUSH_COLOR = TRACE_COLOR["push"]
 LAMP_OFF = "#c9d0d7"
 LAMP_ON = "#1fa83a"
 # Lamp name -> settings key (test.<cable>.<key>): cylinder position and part presence.

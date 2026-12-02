@@ -338,6 +338,11 @@ class ReportPage(tk.Frame):
         self.lbl_limits.pack(side="left", padx=(16, 0))
         self.lbl_positions = self._label(body, "", fg=theme.MUTED, size=9, anchor="w")
         self.lbl_positions.pack(side="top", fill="x")
+        # The logged spike values, PULL and PUSH each in its trace colour (only when a limit was set)
+        self.spike_lbls = {d: self._label(body, "", fg=color, size=9, bold=True, anchor="w")
+                           for d, color in (("pull", PULL_COLOR), ("push", PUSH_COLOR))}
+        for lbl in self.spike_lbls.values():
+            lbl.pack(side="top", fill="x")
 
         # Why the cycle was NG / INCOMPLETE: under the graph, only when there is a reason
         self.lbl_problems = self._label(body, "", fg=theme.FAIL, size=9, anchor="w", justify="left",
@@ -600,6 +605,19 @@ class ReportPage(tk.Frame):
         self._graph = graph if _draw_graph(self.plot, graph) else None
         if self._graph is None:
             self.plot.set_note("No graph stored for this cycle")
+        self.show_spikes(graph)
+
+    def show_spikes(self, graph):
+        """The stored spikes, one line for PULL and one for PUSH in the colour of its trace."""
+        graph = graph or {}
+        for d, lbl in self.spike_lbls.items():
+            pts = [s for s in graph.get("spikes") or [] if s.get("dir") == d]
+            if graph.get("spike_limit") is None:
+                lbl.config(text="")
+                continue
+            vals = ", ".join(f"{s['load']:.2f} kgf @ {s['x']:.1f} mm" for s in pts) or "none"
+            lbl.config(text=f"{d.upper()} spikes ({len(pts)}): {vals}",
+                       fg=pts[0].get("color") if pts and pts[0].get("color") else lbl.cget("fg"))
 
     def enlarge_graph(self):
         """The previewed graph in a large window, with the zoom / pan controls."""
