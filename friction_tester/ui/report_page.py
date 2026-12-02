@@ -338,11 +338,9 @@ class ReportPage(tk.Frame):
         self.lbl_limits.pack(side="left", padx=(16, 0))
         self.lbl_positions = self._label(body, "", fg=theme.MUTED, size=9, anchor="w")
         self.lbl_positions.pack(side="top", fill="x")
-        # The logged spike values, PULL and PUSH each in its trace colour (only when a limit was set)
-        self.spike_lbls = {d: self._label(body, "", fg=color, size=9, bold=True, anchor="w")
-                           for d, color in (("pull", PULL_COLOR), ("push", PUSH_COLOR))}
-        for lbl in self.spike_lbls.values():
-            lbl.pack(side="top", fill="x")
+        # The logged spike values, PULL and PUSH each in its trace colour (only when a limit was
+        # set): a wrapping box that grows to SPIKE_LINES lines, then scrolls
+        self.spike_box = self._spike_box(body)
 
         # Why the cycle was NG / INCOMPLETE: under the graph, only when there is a reason
         self.lbl_problems = self._label(body, "", fg=theme.FAIL, size=9, anchor="w", justify="left",
@@ -607,17 +605,64 @@ class ReportPage(tk.Frame):
             self.plot.set_note("No graph stored for this cycle")
         self.show_spikes(graph)
 
-    def show_spikes(self, graph):
-        """The stored spikes, one line for PULL and one for PUSH in the colour of its trace."""
+    SPIKE_LINES = 4          # spike box height before it scrolls
+
+    def _spike_box(self, parent):
+        """A read-only, wrapping Text with a scrollbar for the spike values (packed by _fill_spikes)."""
+        frame = tk.Frame(parent, bg=CARD_BG)
+        text = tk.Text(frame, height=1, wrap="word", bd=0, relief="flat", bg=parent["bg"], fg=T.L_TEXT,
+                       font=(theme.FONT, 9), highlightthickness=0, padx=0, pady=1, cursor="arrow",
+                       takefocus=0)
+        bar = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
+        text.configure(yscrollcommand=bar.set, state="disabled")
+        text.pack(side="left", fill="both", expand=True)
+        frame.text, frame.bar = text, bar
+        return frame
+
+    @staticmethod
+    def spike_lines(graph):
+        """{"pull": "PULL spikes (n): v kgf @ x mm, ...", "push": ...} of a stored graph, {} without a limit."""
         graph = graph or {}
-        for d, lbl in self.spike_lbls.items():
+        if graph.get("spike_limit") is None:
+            return {}
+        out = {}
+        for d in ("pull", "push"):
             pts = [s for s in graph.get("spikes") or [] if s.get("dir") == d]
-            if graph.get("spike_limit") is None:
-                lbl.config(text="")
-                continue
             vals = ", ".join(f"{s['load']:.2f} kgf @ {s['x']:.1f} mm" for s in pts) or "none"
-            lbl.config(text=f"{d.upper()} spikes ({len(pts)}): {vals}",
-                       fg=pts[0].get("color") if pts and pts[0].get("color") else lbl.cget("fg"))
+            out[d] = f"{d.upper()} spikes ({len(pts)}): {vals}"
+        return out
+
+    def _fill_spikes(self, box, graph, max_lines=None, **pack):
+        """Write the spike lines into a _spike_box in the trace colours; hide it without a limit."""
+        lines = self.spike_lines(graph)
+        text = box.text
+        text.configure(state="normal")
+        text.delete("1.0", "end")
+        for d, color in (("pull", PULL_COLOR), ("push", PUSH_COLOR)):
+            if d in lines:
+                pts = [s for s in (graph or {}).get("spikes") or [] if s.get("dir") == d]
+                text.tag_configure(d, foreground=(pts[0].get("color") if pts and pts[0].get("color") else color),
+                                   font=(theme.FONT, 9, "bold"))
+                text.insert("end", ("\n" if d == "push" else "") + lines[d], d)
+        text.configure(state="disabled")
+        if not lines:
+            box.pack_forget()
+            return
+        if not box.winfo_manager():
+            box.pack(**pack)
+        text.update_idletasks()
+        n = text.count("1.0", "end", "displaylines")
+        n = max(2, n[0] if isinstance(n, tuple) else int(n or 2))
+        limit = max_lines or self.SPIKE_LINES
+        text.configure(height=min(n, limit))
+        if n > limit:
+            box.bar.pack(side="right", fill="y", before=text)
+        else:
+            box.bar.pack_forget()
+
+    def show_spikes(self, graph):
+        """The stored spikes, PULL and PUSH in the colour of its trace, under the limits."""
+        self._fill_spikes(self.spike_box, graph, side="top", fill="x", pady=(2, 0), after=self.lbl_positions)
 
     def enlarge_graph(self):
         """The previewed graph in a large window, with the zoom / pan controls."""
@@ -635,7 +680,10 @@ class ReportPage(tk.Frame):
         big = LoadStrokePlot(top)
         big.add_series("PULL", PULL_COLOR)
         big.add_series("PUSH", PUSH_COLOR)
+        spikes = self._spike_box(top)
+        self._fill_spikes(spikes, self._graph, max_lines=6, side="top", fill="x", padx=12, pady=(0, 4))
         big.pack(fill="both", expand=True, padx=12)
+        top.spikes = spikes
         tk.Button(top, text="CLOSE", command=top.destroy, bg=T.L_NEUTRAL_BTN, fg="white", bd=0, padx=18,
                   pady=4, font=(theme.FONT, 10, "bold"), cursor="hand2").pack(anchor="e", padx=12, pady=10)
         top.bind("<Escape>", lambda _e: top.destroy())

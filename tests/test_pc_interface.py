@@ -1810,17 +1810,28 @@ def _check_report_page(stored, curve, row):
         plots = [w for w in big.winfo_children() if isinstance(w, report_page.LoadStrokePlot)]
         assert len(plots) == 1 and plots[0].series["PULL"]["x"] == page.plot.series["PULL"]["x"]
         big.destroy()
-        assert page.spike_lbls["pull"]["text"] == "" and page.spike_lbls["push"]["text"] == ""   # no limit
-        page.show_graph(dict(stored, spike_limit=0.5, spikes=[
-            {"dir": "pull", "x": 2.0, "load": 0.61, "color": "#1565c0"},
-            {"dir": "push", "x": -3.0, "load": -0.72, "color": "#d84315"}]))
-        assert page.spike_lbls["pull"]["text"] == "PULL spikes (1): 0.61 kgf @ 2.0 mm"
-        assert page.spike_lbls["push"]["text"] == "PUSH spikes (1): -0.72 kgf @ -3.0 mm"
-        assert str(page.spike_lbls["pull"]["fg"]).lower() == report_page.PULL_COLOR
-        assert str(page.spike_lbls["push"]["fg"]).lower() == report_page.PUSH_COLOR
+        root.update()
+        assert not page.spike_box.winfo_manager()                           # no limit: no spike box
+        many = [{"dir": "pull", "x": float(i), "load": 0.61 + i / 100, "color": "#1565c0"} for i in range(12)]
+        spiked = dict(stored, spike_limit=0.5, spikes=many + [
+            {"dir": "push", "x": -3.0, "load": -0.72, "color": "#d84315"}])
+        page.show_graph(spiked)
+        root.update()
+        text = page.spike_box.text.get("1.0", "end-1c").split("\n")
+        assert text[0].startswith("PULL spikes (12): 0.61 kgf @ 0.0 mm") and "0.72 kgf @ 11.0 mm" in text[0]
+        assert text[1] == "PUSH spikes (1): -0.72 kgf @ -3.0 mm"             # every value is in the box
+        assert page.spike_box.winfo_manager()
+        assert int(page.spike_box.text["height"]) == page.SPIKE_LINES        # wraps, then scrolls
+        assert page.spike_box.bar.winfo_manager()
+        t = page.spike_box.text
+        assert str(t.tag_cget("pull", "foreground")).lower() == report_page.PULL_COLOR
+        assert str(t.tag_cget("push", "foreground")).lower() == report_page.PUSH_COLOR
+        big = page.enlarge_graph()                                           # listed in the big window too
+        assert big.spikes.text.get("1.0", "end-1c") == page.spike_box.text.get("1.0", "end-1c")
+        big.destroy()
         page.show_graph(None)
         assert page.plot.series["PULL"]["x"] == [] and "No graph stored" in page.plot.note
-        assert page.spike_lbls["pull"]["text"] == ""
+        assert not page.spike_box.winfo_manager()
         assert page.enlarge_graph() is None                                  # nothing to enlarge
         assert page_record["detail"] and json.loads(row["GRAPH"]) == stored
     finally:
