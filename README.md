@@ -94,7 +94,6 @@ Laid out like the LabVIEW *Friction Test Machine* measurement screen:
   (speed, delay, stroke, positions 1–3, LOAD min ~ max), TEST RESULTS (PULL1–3, PUSH1–3, means,
   Max, OK/NG — OK when every |reading| is within the LOAD range), a Load vs Stroke graph
   (zoom / Fit / pan) and live LOAD (from the loadcell), STROKE and SPEED (no source yet).
-- **Screen Save** writes a PNG of the panel to `screenshots/`.
 - Bottom bar per cable: **Actuator Control** (SERVO ON/OFF, ALARM RESET, Move Origin),
   Forward/Backward/Part sensor lamps (P inputs in `settings.json` → `test.<cable>.forward_sensor / backward_sensor / part_sensor`, read through `machine_profile.mapping`)
   and the clamp counter.

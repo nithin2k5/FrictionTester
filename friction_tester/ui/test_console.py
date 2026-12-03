@@ -56,8 +56,7 @@ SENSOR_LAMPS = {"Forward": "forward_sensor", "Backward": "backward_sensor", "Par
                 "Drive OK": "drive_ok_input", "Servo": "servo_input", "Origin": "origin_input"}
 LAMP_ROWS = 3
 POLL_MS = 300
-SCREENSHOT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                              "screenshots")
+APP_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def evaluate(pulls, pushes, load_min, load_max):
@@ -71,7 +70,6 @@ def evaluate(pulls, pushes, load_min, load_max):
             "max": max(values) if values else 0.0, "ok": ok}
 
 
-_SCREEN_SAVE = Tri("Screen Save", "திரை சேமிப்பு", "स्क्रीन सेव")
 _WRONG_LABEL = Tri("Wrong label", "தவறான லேபிள்", "गलत लेबल")
 
 
@@ -150,7 +148,7 @@ class CablePanel(tk.Frame):
         self.title = title
         self.last_ok = None              # OK/NG of the last measured test, None if not measured
 
-        # Title row with Screen Save
+        # Title row: Max
         top = tk.Frame(self, bg=theme.PANEL)
         top.pack(fill="x", padx=10, pady=(6, 2))
         self.max_lbl = tk.Label(top, text="Max", bg=theme.PANEL, fg=T.L_TEXT, font=_font(9, True))
@@ -159,9 +157,6 @@ class CablePanel(tk.Frame):
         self.res["max"].pack(side="left")
         self.max_unit = tk.Label(top, text="kgf", bg=theme.PANEL, fg=T.L_TEXT, font=_font(8))
         self.max_unit.pack(side="left", padx=(2, 0))
-        tk.Button(top, text="Screen Save", command=self.save_screen, bg=T.L_NEUTRAL_BTN, fg="white",
-                  activebackground="#4b5560", activeforeground="white", bd=0, padx=8, pady=2,
-                  font=_font(8, True), cursor="hand2").pack(side="right")
         # Spike limit (kgf, typed) right of the cable name, packed right to left: the graph marks
         # each excursion past it, and the result logs how many there were and where.
         self.on_save = None              # set by the page: saves settings.json
@@ -700,28 +695,6 @@ class CablePanel(tk.Frame):
     def set_live(self, load=None, stroke=None, speed=None):
         for key, val, fmt in (("load", load, "{:.2f}"), ("stroke", stroke, "{:.2f}"), ("speed", speed, "{:.1f}")):
             self.live[key].config(text=NO_DATA if val is None else fmt.format(val))
-
-    def save_screen(self):
-        """Save a PNG of this panel to ./screenshots."""
-        try:
-            from PIL import ImageGrab
-        except ImportError:
-            messagebox.showerror(_SCREEN_SAVE, Tri("The screen could not be saved.", "திரையைச் சேமிக்க முடியவில்லை.",
-                                                   "स्क्रीन सेव नहीं हो सकी।",
-                                                   "Pillow is not installed (pip install pillow)."), parent=self)
-            return
-        self.update_idletasks()
-        # Tk reports logical pixels; the grab is in physical pixels. Scale by
-        # the ratio between the two so the crop is right at any Windows zoom.
-        full = ImageGrab.grab()
-        k = full.width / self.winfo_screenwidth()
-        x, y = self.winfo_rootx(), self.winfo_rooty()
-        box = tuple(int(v * k) for v in (x, y, x + self.winfo_width(), y + self.winfo_height()))
-        os.makedirs(SCREENSHOT_DIR, exist_ok=True)
-        path = os.path.join(SCREENSHOT_DIR, datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + ".png")
-        full.crop(box).save(path)
-        messagebox.showinfo(_SCREEN_SAVE, Tri("Screen saved.", "திரை சேமிக்கப்பட்டது.", "स्क्रीन सेव हो गई।",
-                                              path), parent=self)
 
 
 class TestConsolePage(tk.Frame):
@@ -1706,7 +1679,7 @@ class TestConsolePage(tk.Frame):
     def _result_dir(self):
         path = self.save_dir.get().strip() or "data"
         if not os.path.isabs(path):
-            path = os.path.join(os.path.dirname(SCREENSHOT_DIR), path)
+            path = os.path.join(APP_DIR, path)
         os.makedirs(path, exist_ok=True)
         return path
 
@@ -3267,7 +3240,7 @@ class TestConsolePage(tk.Frame):
         """OPEN: show the 'Saved to' folder in Explorer."""
         path = self.save_dir.get().strip() or "data"
         if not os.path.isabs(path):
-            path = os.path.join(os.path.dirname(SCREENSHOT_DIR), path)
+            path = os.path.join(APP_DIR, path)
         try:
             os.makedirs(path, exist_ok=True)
             os.startfile(path)
