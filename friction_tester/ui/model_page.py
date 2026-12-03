@@ -26,8 +26,9 @@ from .. import db
 CARD_BG = theme.PANEL
 HEAD_BG = T.L_SURFACE_2
 SECTION_BG = T.L_SUNKEN
-PRN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                       "prn_templates")
+from ..paths import app_path
+
+PRN_DIR = app_path("prn_templates")
 
 # Model list columns: (key, heading, width). SELECT / SHIFT show a condition summary.
 MODEL_TYPES = ["", "MT", "AT"]      # blank = not set

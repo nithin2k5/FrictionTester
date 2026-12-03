@@ -56,7 +56,7 @@ SENSOR_LAMPS = {"Forward": "forward_sensor", "Backward": "backward_sensor", "Par
                 "Drive OK": "drive_ok_input", "Servo": "servo_input", "Origin": "origin_input"}
 LAMP_ROWS = 3
 POLL_MS = 300
-APP_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from ..paths import APP_ROOT as APP_DIR
 
 
 def evaluate(pulls, pushes, load_min, load_max):

@@ -61,7 +61,7 @@ IMG_LINE    = "#2a2f38"
 
 # camera_cfg.ini and vision_models/ sit in the project root, where
 # vision_engine looks for them.
-_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from ..paths import APP_ROOT as _ROOT_DIR
 _CAM_CFG_PATH = os.path.join(_ROOT_DIR, "camera_cfg.ini")
 _MODELS_DIR = os.path.join(_ROOT_DIR, "vision_models")
 

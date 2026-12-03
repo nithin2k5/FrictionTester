@@ -6,7 +6,6 @@ read one stream instead of each opening the camera. Call stop() when done.
 """
 
 import configparser
-import os
 import tkinter as tk
 
 from . import theme as T
@@ -15,8 +14,9 @@ from . import theme as T
 # PC without cameras never pays for them when the Test Console opens.
 cv2 = Image = ImageTk = None
 
-_CAM_CFG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                             "camera_cfg.ini")
+from ..paths import app_path
+
+_CAM_CFG_PATH = app_path("camera_cfg.ini")
 
 BG = "#07080b"              # dark letterbox, like the Vision page image views
 TEXT = "#9aa4b1"

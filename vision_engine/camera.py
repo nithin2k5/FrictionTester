@@ -9,7 +9,6 @@ the device. Consumers acquire a reference-counted stream by index; the device is
 opened on the first acquire and released when the last reference goes away.
 """
 import configparser
-import os
 import threading
 import time
 from typing import Optional
@@ -30,7 +29,9 @@ _HANDOVER_TIMEOUT = 10.0
 # frame the stream serves, so the live previews, teaching, Run Test and the line
 # all see the same orientation -- a taught template only matches frames flipped
 # the way its references were.
-_CAM_CFG_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "camera_cfg.ini")
+from friction_tester.paths import app_path
+
+_CAM_CFG_PATH = app_path("camera_cfg.ini")
 _NO_FLIP = (False, False)
 _FLIP: dict = {}
 # Unsaved flips a settings dialog is previewing. Kept apart from _FLIP so that

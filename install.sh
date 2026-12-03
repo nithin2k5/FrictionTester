@@ -4,10 +4,12 @@
 #   bash install.sh                 (Windows: in Git Bash, from the FrictionTester folder)
 #   bash install.sh --no-database   skip the MySQL step
 #   bash install.sh --no-shortcut   skip the desktop shortcut
+#   bash install.sh --no-exe        Windows: skip building FrictionTester.exe (the shortcut
+#                                   then starts the app with run.bat)
 #
 # Safe to run again after every `git pull`: settings.json, data/ and the database are kept,
-# missing Python packages are installed and the database tables are migrated (new columns
-# are added, existing rows kept).
+# missing Python packages are installed, the database tables are migrated (new columns
+# are added, existing rows kept) and FrictionTester.exe is rebuilt from the new code.
 #
 # Steps:
 #   1. find Python 3.10+ with tkinter
@@ -15,8 +17,12 @@
 #   3. check the app imports
 #   4. MySQL: create / migrate the database and tables (init_db.py)
 #   5. check the NI-DAQmx driver and the FTM_PRINTER label printer (warnings only)
-#   6. desktop shortcut "Friction Tester"
-#      Windows: Friction Tester.lnk -> run.bat (its console window shows the PLC log)
+#   6. Windows: build FrictionTester.exe with PyInstaller (a few minutes). It is put in this
+#      folder with its _internal/ folder, so it uses the same settings.json, data/,
+#      prn_templates/ and vision files as running from source.
+#   7. desktop shortcut "Friction Tester"
+#      Windows: Friction Tester.lnk -> FrictionTester.exe (its console window shows the PLC
+#               log), or run.bat with --no-exe
 #      Linux:   friction-tester.desktop -> venv/bin/python main.py
 
 set -u
@@ -26,11 +32,13 @@ cd "$ROOT" || exit 1
 
 DO_DB=1
 DO_SHORTCUT=1
+DO_EXE=1
 for arg in "$@"; do
     case "$arg" in
         --no-database) DO_DB=0 ;;
         --no-shortcut) DO_SHORTCUT=0 ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        --no-exe) DO_EXE=0 ;;
+        -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
         *) echo "unknown option: $arg (see --help)"; exit 2 ;;
     esac
 done
@@ -129,22 +137,68 @@ if [ "$WINDOWS" = 1 ]; then
     fi
 fi
 
-# ------------------------------------------------------------------ 6. desktop shortcut
+# ------------------------------------------------------------------ 6. FrictionTester.exe
+EXE="$ROOT/FrictionTester.exe"
+if [ "$WINDOWS" = 1 ] && [ "$DO_EXE" = 1 ]; then
+    step "Building FrictionTester.exe (takes a few minutes)"
+    if tasklist.exe //FI "IMAGENAME eq FrictionTester.exe" 2>/dev/null | grep -qi "FrictionTester.exe"; then
+        fail "Friction Tester is running - close it, then run this again (its files cannot be replaced while it runs)"
+    fi
+    "$VPY" -m pip install pyinstaller --disable-pip-version-check -q \
+        || fail "pip could not install PyInstaller (check the internet connection / proxy), or run with --no-exe"
+    BUILD="$ROOT/build"
+    rm -rf "$BUILD"
+    # mysql.connector loads its error texts and nidaqmx its version metadata at run time:
+    # PyInstaller does not see those imports by itself.
+    if "$VPY" -m PyInstaller --noconfirm --clean --onedir --console --name FrictionTester \
+            --distpath "$BUILD/dist" --workpath "$BUILD/work" --specpath "$BUILD" \
+            --collect-submodules mysql.connector --collect-all nidaqmx --collect-all nitypes \
+            --hidden-import pymodbus.client --log-level WARN main.py \
+       && [ -f "$BUILD/dist/FrictionTester/FrictionTester.exe" ]; then
+        rm -rf "$ROOT/_internal" "$EXE"
+        # Antivirus often still holds the files it is scanning for a moment after the build,
+        # and Windows refuses to move a folder then: retry, then copy instead.
+        placed=0
+        for _try in 1 2 3 4 5; do
+            if mv "$BUILD/dist/FrictionTester/_internal" "$ROOT/_internal" 2>/dev/null; then placed=1; break; fi
+            sleep 2
+        done
+        if [ "$placed" = 0 ]; then
+            cp -r "$BUILD/dist/FrictionTester/_internal" "$ROOT/_internal" \
+                || fail "could not put FrictionTester.exe's _internal folder in $ROOT"
+        fi
+        cp "$BUILD/dist/FrictionTester/FrictionTester.exe" "$EXE" \
+            || fail "could not put FrictionTester.exe in $ROOT"
+        rm -rf "$BUILD" 2>/dev/null || warn "build/ could not be removed completely (delete it later)"
+        ok "FrictionTester.exe built (with its _internal/ folder - keep them together)"
+    else
+        warn "FrictionTester.exe not built (see the PyInstaller error above) - the shortcut uses run.bat"
+    fi
+elif [ "$WINDOWS" = 1 ]; then
+    step "FrictionTester.exe (skipped: --no-exe)"
+fi
+
+# ------------------------------------------------------------------ 7. desktop shortcut
 if [ "$DO_SHORTCUT" = 1 ]; then
     step "Desktop shortcut"
     if [ "$WINDOWS" = 1 ]; then
         WROOT="$(cygpath -w "$ROOT")"
-        [ -f "$ROOT/run.bat" ] || fail "run.bat is missing (the shortcut starts the app with it)"
+        if [ "$DO_EXE" = 1 ] && [ -f "$EXE" ]; then
+            TARGET="$WROOT\\FrictionTester.exe"; ICON="$WROOT\\FrictionTester.exe,0"; VIA="FrictionTester.exe"
+        else
+            [ -f "$ROOT/run.bat" ] || fail "run.bat is missing (the shortcut starts the app with it)"
+            TARGET="$WROOT\\run.bat"; ICON="$WROOT\\venv\\Scripts\\python.exe,0"; VIA="run.bat"
+        fi
         if powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
             \$desk = [Environment]::GetFolderPath('Desktop')
             \$lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path \$desk 'Friction Tester.lnk'))
-            \$lnk.TargetPath = '$WROOT\\run.bat'
+            \$lnk.TargetPath = '$TARGET'
             \$lnk.WorkingDirectory = '$WROOT'
-            \$lnk.IconLocation = '$WROOT\\venv\\Scripts\\python.exe,0'
+            \$lnk.IconLocation = '$ICON'
             \$lnk.Description = 'Friction Tester'
             \$lnk.Save()
             Write-Output \$desk"; then
-            ok "'Friction Tester' shortcut on the desktop"
+            ok "'Friction Tester' shortcut on the desktop (starts $VIA)"
         else
             warn "desktop shortcut not created (see the error above)"
         fi
@@ -179,3 +233,6 @@ else
     printf '%sInstalled.%s\n' "$G" "$N"
 fi
 echo "Start the app with the 'Friction Tester' desktop shortcut."
+if [ "$WINDOWS" = 1 ] && [ -f "$EXE" ]; then
+    echo "Or run FrictionTester.exe in this folder (keep it next to its _internal folder)."
+fi

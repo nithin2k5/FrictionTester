@@ -4,7 +4,9 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
-SETTINGS_FILE = Path(__file__).resolve().parent.parent / "settings.json"
+from .paths import APP_ROOT
+
+SETTINGS_FILE = Path(APP_ROOT) / "settings.json"
 
 # settings.json layout version. 2 = machine profile "PRINTING PROGRAM OLD"
 # (plc.pdf, PC word interface) is this machine's integration.

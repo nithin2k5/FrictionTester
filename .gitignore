@@ -26,3 +26,8 @@ camera_cfg.ini
 vision_config.json
 vision_config.json.tmp
 vision_models/
+
+# FrictionTester.exe and its files (built by install.sh with PyInstaller)
+FrictionTester.exe
+_internal/
+build/

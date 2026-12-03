@@ -9,12 +9,14 @@ import tkinter as tk
 from friction_tester import console_log, single_instance
 from friction_tester.config import load_settings
 from friction_tester.devices import Loadcell, NIDaq, XGBPlc
+from friction_tester.paths import APP_ROOT
 from friction_tester.ui import App, theme
 from friction_tester.ui import alert as messagebox
 from friction_tester.ui.alert import Tri
 
 
 def main():
+    os.chdir(APP_ROOT)                  # FrictionTester.exe started from a shortcut or another folder
     console_log.setup()
     if not single_instance.acquire():
         r = tk.Tk()
@@ -72,4 +74,15 @@ def _end_process():
 
 
 if __name__ == "__main__":
-    main()
+    if getattr(sys, "frozen", False):
+        # FrictionTester.exe: an error at start-up would close the console window before
+        # it could be read (run.bat paused for that)
+        try:
+            main()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            input("Friction Tester stopped with the error above. Press Enter to close.")
+            raise
+    else:
+        main()

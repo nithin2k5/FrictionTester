@@ -82,7 +82,7 @@ WIRE_COLORS = {
     "violet": {"hsv_ranges": [[[131, 50, 40], [169, 255, 255]]]},
 }
 
-_ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
+from friction_tester.paths import APP_ROOT as _ROOT_DIR
 _VISION_CFG_PATH = os.path.join(_ROOT_DIR, "vision_config.json")
 _CAM_CFG_PATH = os.path.join(_ROOT_DIR, "camera_cfg.ini")
 _MODELS_DIR = os.path.join(_ROOT_DIR, "vision_models")

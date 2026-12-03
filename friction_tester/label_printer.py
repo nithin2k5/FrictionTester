@@ -25,10 +25,11 @@ import sys
 from ctypes import wintypes
 
 from .label_scan import label_field
+from .paths import app_path
 
 DEFAULT_PRINTER = "FTM_PRINTER"
 CABLES = ("select", "shift")
-PRN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prn_templates")
+PRN_DIR = app_path("prn_templates")
 
 
 def station_values(record, shared=None):

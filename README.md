@@ -8,12 +8,14 @@ Tkinter desktop app for a friction tester driven by a PLC (RS232), two loadcell 
 1. Install the [NI-DAQmx driver](https://www.ni.com/en/support/downloads/drivers/download.ni-daq-mx.html) (required for the USB-6210).
 2. Install the app (Git Bash, in this folder; run it again after every update):
    ```
-   bash install.sh                  # options: --no-database  --no-shortcut
+   bash install.sh                  # options: --no-database  --no-shortcut  --no-exe
    ```
    It creates `venv/`, installs `requirements.txt`, creates / migrates the MySQL tables
-   (`init_db.py`), checks the NI-DAQmx driver and the `FTM_PRINTER` printer, and puts a
-   **Friction Tester** shortcut on the desktop. `settings.json`, `data/` and the database are kept.
-3. Run: the desktop shortcut, or `run.bat` (or `python main.py`).
+   (`init_db.py`), checks the NI-DAQmx driver and the `FTM_PRINTER` printer, builds
+   **`FrictionTester.exe`** (PyInstaller, a few minutes; it sits in this folder next to its
+   `_internal/` folder and uses the same `settings.json`, `data/` and templates) and puts a
+   **Friction Tester** shortcut to it on the desktop. `settings.json`, `data/` and the database are kept.
+3. Run: the desktop shortcut or `FrictionTester.exe`; from source: `run.bat` (or `python main.py`).
 4. Tests (no hardware; the PLC cycle runs against a ladder model in `tests/plc_simulator.py`, which
    the app itself never uses): `python -m pytest tests -q`
 5. Database (MySQL; connection at the top of `friction_tester/db.py`). The app creates the database
