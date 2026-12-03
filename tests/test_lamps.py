@@ -115,6 +115,8 @@ def test_no_model_popup_on_run_and_on_the_start_button(monkeypatch):
         after_idle = lambda self, fn: fn()
         _model_is_loaded = tc.TestConsolePage._model_is_loaded
         _check_start_button = tc.TestConsolePage._check_start_button
+        _skip_scan = lambda self: False
+        start_flow = lambda self: None
 
     page = Page()
     assert page._model_is_loaded() is False and shown == ["No model loaded"]
@@ -127,3 +129,61 @@ def test_no_model_popup_on_run_and_on_the_start_button(monkeypatch):
     page.settings["test"]["select"]["model"] = "M1"
     page._check_start_button({"Start": False}); page._check_start_button({"Start": True})
     assert page._model_is_loaded() is True and len(shown) == 2
+
+
+def _button_page(tc, flow="idle", model="M1", skip=False):
+    class Page:
+        _flow = flow
+        settings = {"test": {"select": {"model": model}, "skip_scan": skip}}
+        NG_BOX_TEXT = tc.TestConsolePage.NG_BOX_TEXT
+        _check_start_button = tc.TestConsolePage._check_start_button
+        _ng_part_done = tc.TestConsolePage._ng_part_done
+        _ng_part_boxed = tc.TestConsolePage._ng_part_boxed
+        _ng_block = tc.TestConsolePage._ng_block
+        _model_is_loaded = tc.TestConsolePage._model_is_loaded
+        after_idle = lambda self, fn: fn()
+
+        def __init__(self):
+            self.runs, self.status = 0, []
+
+        def _skip_scan(self):
+            return self.settings["test"]["skip_scan"]
+
+        def _set_status(self, text, *a, **k):
+            self.status.append(text)
+
+        def start_flow(self):
+            self.runs += 1
+    return Page()
+
+
+def test_start_button_acts_as_run():
+    from friction_tester.ui import test_console as tc
+    page = _button_page(tc)
+    for start in (True, False, True, True, False):    # held at open: nothing; then one press = one RUN
+        page._check_start_button({"Start": start})
+    assert page.runs == 1
+    busy = _button_page(tc, flow="run_both")
+    busy._check_start_button({"Start": False}); busy._check_start_button({"Start": True})
+    assert busy.runs == 0                               # a test is running: ignored
+    at = _button_page(tc, flow="at_scan_shift", skip=True)
+    at._check_start_button({"Start": False}); at._check_start_button({"Start": True})
+    assert at.runs == 1                                 # AT, scan off: Start runs SHIFT
+
+
+def test_ng_part_waits_for_the_ng_box():
+    from friction_tester.ui import test_console as tc
+    page = _button_page(tc)
+    page._check_start_button({"NG box": False})
+    page._ng_part_done({"verdict": "OK"})
+    assert not getattr(page, "_ng_pending", False) and page._ng_block() is False
+    page._ng_part_done({"verdict": "NG"})
+    assert page._ng_pending and page._ng_block("Start") is True and "NG box" in page.status[-1]
+    page._check_start_button({"NG box": False})
+    page._check_start_button({"NG box": True})
+    assert page._ng_pending is False and page._ng_block() is False
+    held = _button_page(tc)
+    held._check_start_button({"NG box": True})
+    held._ng_part_done({"verdict": "NG"})
+    held._check_start_button({"NG box": True})          # still ON from before: not a fresh press
+    assert held._ng_pending is True

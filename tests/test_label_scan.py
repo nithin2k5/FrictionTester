@@ -157,7 +157,8 @@ def _console(monkeypatch, scanned=None):
         for name in ("on_scan", "_dispatch_scan", "_parse_label", "_claim_scan", "_log_scan",
                      "_finish_scans", "_release_scans", "_skip_scan", "_pc_part_done",
                      "_outline_scan_box", "_scan_box_expected", "_shift_scan_blocker", "_scans_dropped", "_wrong_part",
-                     "_not_ready_popup", "_not_ready_reason", "_console_not_ready"):
+                     "_not_ready_popup", "_not_ready_reason", "_console_not_ready", "_ng_part_done",
+                     "NG_BOX_TEXT"):
             locals()[name] = getattr(tc.TestConsolePage, name)
 
         def __init__(self):
@@ -233,6 +234,8 @@ def test_console_both_labels_are_scanned_unique_and_matching(monkeypatch):
                         "stages": [{"stage": "select", "verdict": "OK"}, {"stage": "shift", "verdict": "NG"}]})
     assert taken[S1] == "OK" and taken[H1] == "NG"
     assert page.printed == []                                       # SHIFT NG: no label at all
+    assert page._ng_pending and page._console_not_ready() == page.NG_BOX_TEXT   # NG box first
+    assert page._shift_scan_blocker() == page.NG_BOX_TEXT
 
 
 def test_console_label_scanned_while_not_ready_says_why(monkeypatch):

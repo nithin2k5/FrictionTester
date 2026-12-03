@@ -1086,6 +1086,8 @@ class TestConsolePage(tk.Frame):
         """Why the console cannot take labels (its own side), or None."""
         t = self.settings["test"]
         model, mtype = t["select"].get("model"), t.get("model_type", "")
+        if getattr(self, "_ng_pending", False):
+            return self.NG_BOX_TEXT
         if self._skip_scan():
             return "skip_scan is on - press RUN (no labels)"
         if not model:
@@ -1226,6 +1228,8 @@ class TestConsolePage(tk.Frame):
             self._set_status(f"Part OK saved - {self._label_error}", theme.FAIL, 15)
             return
         nxt = "scan the SELECT label" if self._flow == "scan_both" else "press RUN"
+        if getattr(self, "_ng_pending", False):
+            nxt = f"put the part in the NG box, then {nxt}"
         self._set_status(f"Part {record['verdict']} saved - ready for the next {model} part: {nxt}",
                          theme.PASS if record["verdict"] == "OK" else theme.FAIL, 8)
 
@@ -1234,6 +1238,7 @@ class TestConsolePage(tk.Frame):
         the confirmed save). Labels only for an OK part - if either cable fails, none.
         AT: one label per cable (SELECT, then SHIFT); MT: one label for both cables."""
         self._finish_scans(record)
+        self._ng_part_done(record)
         if record.get("type") == "AT":
             if record.get("verdict") == "OK":
                 for cable in ("select", "shift"):
@@ -1368,6 +1373,7 @@ class TestConsolePage(tk.Frame):
     def record_part(self, record):
         """One confirmed part: production counters once, and one row in the Saved-to folder."""
         self._finish_scans(record)
+        self._ng_part_done(record)
         self._print_label(record)
         self._count_part(record)
         try:
@@ -2612,12 +2618,51 @@ class TestConsolePage(tk.Frame):
         return False
 
     def _check_start_button(self, common):
-        """The machine's Start (test) button, read with the machine lamps: warn on a press
-        when no model is loaded."""
+        """The machine's Start button and NG box input, read with the machine lamps (each acts
+        on a press, OFF -> ON; one already ON when the page opens does nothing).
+        Start = RUN: it starts the test when the console waits for RUN (no model loaded:
+        a pop-up says so). NG box: confirms the last NG part was put in the NG box."""
+        ng = common.get("NG box")
+        was_ng, self._ngbox_was = getattr(self, "_ngbox_was", None), ng
+        if ng and was_ng is False and getattr(self, "_ng_pending", False):
+            self.after_idle(self._ng_part_boxed)
         pressed = common.get("Start")
         was, self._start_was = getattr(self, "_start_was", None), pressed
-        if pressed and was is False and self._flow == "idle":
-            self.after_idle(lambda: self._model_is_loaded("Start button"))
+        if not (pressed and was is False):
+            return
+        if self._flow == "idle":
+            if self._model_is_loaded("Start button"):
+                self.after_idle(self.start_flow)
+        elif self._flow == "at_scan_shift" and self._skip_scan():
+            self.after_idle(self.start_flow)     # AT, scan off: Start runs the SHIFT stage
+
+    # ---- NG part: the next test waits until the part is put in the NG box (input P0001A)
+    NG_BOX_TEXT = "NG part: put it in the NG box"
+
+    def _ng_part_done(self, record):
+        """A finished NG part blocks the next test until the NG box input turns ON."""
+        if record.get("verdict") != "NG":
+            return
+        self._ng_pending = True
+        log = getattr(self, "pc_log", None)
+        if log is not None:
+            log.log("NG_BOX", record.get("part_id", "-"), result="waiting for the NG box")
+
+    def _ng_part_boxed(self):
+        if not getattr(self, "_ng_pending", False):
+            return
+        self._ng_pending = False
+        log = getattr(self, "pc_log", None)
+        if log is not None:
+            log.log("NG_BOX", "-", result="NG part put in the NG box")
+        self._set_status("NG part put in the NG box - ready for the next part", theme.PASS, 6)
+
+    def _ng_block(self, source="RUN"):
+        """True (with a message) while the last NG part is not in the NG box yet."""
+        if not getattr(self, "_ng_pending", False):
+            return False
+        self._set_status(f"{source} blocked - {self.NG_BOX_TEXT} first", theme.FAIL, hold=8)
+        return True
 
     def _target_is_set(self):
         """RUN needs a Lot Qty. Warn with a pop-up when it is missing."""
@@ -2634,7 +2679,7 @@ class TestConsolePage(tk.Frame):
 
     def start_flow(self):
         """RUN: arm the flow for the loaded model's type."""
-        if self._flow == "idle" and not (self._model_is_loaded() and self._target_is_set()):
+        if self._flow == "idle" and (self._ng_block() or not (self._model_is_loaded() and self._target_is_set())):
             return
         if self._flow == "idle":
             try:                             # typed (manual) conditions must be in range too
@@ -2922,6 +2967,8 @@ class TestConsolePage(tk.Frame):
 
     def _shift_scan_blocker(self):
         """Why the SHIFT label (which starts the test) cannot be taken now, or None."""
+        if getattr(self, "_ng_pending", False):
+            return self.NG_BOX_TEXT
         if self.pc and self.store.pending():
             self.store.retry()
             return f"{len(self.store.pending())} finished part(s) not saved yet - retrying the database"
