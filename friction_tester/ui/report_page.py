@@ -777,7 +777,8 @@ class ReportPage(tk.Frame):
         t = self.settings["test"]
         printer = (t.get("lot_printer_name") or "").strip() or lot_label.LOT_PRINTER
         info = dict(pno=master.get("MM_PART_NUMBER") or "", model=model, alc=master.get("MM_ALC_CODE") or "",
-                    vendor_code=label_field(label, "V"), eo_number="", lot_no=trace_code(label) or label,
+                    vendor_code=(t.get("vendor_code") or "").strip() or label_field(label, "V"), eo_number="",
+                    lot_no=trace_code(label) or label,
                     qty=qty, count=qty, emp="", machine_id=t.get("machine_id", ""))
         if not messagebox.askyesno(
                 "Batch Label", "Print a batch label for a part-filled box?\n\n"

@@ -109,6 +109,7 @@ DEFAULT_SETTINGS = {
         "machine_id": "2",         # @machineID@ on the lot label (COM Setting page)
         # @vendorCode@ on the part label (COM Setting page); blank = the scanned label's V field
         "vendor_code": "",
+        "ng_box_pending": False,   # an NG part not yet put in the NG box (P0001A): next test blocked
         "label_serial": 0,         # last @lotNo@ / @traceabilityCode@ printed (7 digits, +1 per part label)
         "model_info": {},          # customer / ALC code of the loaded model, for the label fields
         # How the Test Console talks to the PLC.
@@ -473,5 +474,23 @@ def load_settings(path=SETTINGS_FILE):
 
 
 def save_settings(settings, path=SETTINGS_FILE):
-    with open(path, "w", encoding="utf-8") as f:
+    """Write the settings atomically: to a temporary file next to it, then swapped in.
+    settings.json is saved after every part, so a power cut in the middle of a plain
+    rewrite would leave a cut-off file, and load_settings would fall back to the defaults
+    (COM ports, calibration, counters all lost)."""
+    import os
+    import time
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(settings, f, indent=2, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    for attempt in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:          # Windows: another program (antivirus, editor) has it open
+            if attempt == 4:
+                raise
+            time.sleep(0.05)

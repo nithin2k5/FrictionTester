@@ -187,3 +187,31 @@ def test_ng_part_waits_for_the_ng_box():
     held._ng_part_done({"verdict": "NG"})
     held._check_start_button({"NG box": True})          # still ON from before: not a fresh press
     assert held._ng_pending is True
+
+
+def test_settings_are_saved_atomically(tmp_path):
+    import json
+    from friction_tester.config import save_settings, load_settings
+    path = tmp_path / "settings.json"
+    save_settings({"test": {"machine_id": "7"}}, path)
+    assert json.loads(path.read_text(encoding="utf-8")) == {"test": {"machine_id": "7"}}
+    assert not (tmp_path / "settings.json.tmp").exists()
+    assert load_settings(path)["test"]["machine_id"] == "7"
+
+
+def test_ng_block_is_kept_in_settings(monkeypatch):
+    from friction_tester.ui import test_console as tc
+    saved = []
+    monkeypatch.setattr(tc, "save_settings", lambda s: saved.append(s["test"]["ng_box_pending"]))
+
+    class Page:
+        _ng_pending = tc.TestConsolePage._ng_pending
+
+        def __init__(self, settings):
+            self.settings = settings
+
+    settings = {"test": {}}
+    Page(settings)._ng_pending = True
+    assert Page(settings)._ng_pending is True and saved == [True]     # a reopened page still blocks
+    Page(settings)._ng_pending = False
+    assert Page(settings)._ng_pending is False and saved == [True, False]

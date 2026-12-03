@@ -1514,7 +1514,7 @@ class TestConsolePage(tk.Frame):
         label = record.get("label_select") or record.get("label_shift") or ""
         return dict(pno=record.get("part_number") or t.get("part_number", ""),
                     model=record.get("model") or info.get("MM_MODEL", ""), alc=info.get("MM_ALC_CODE", ""),
-                    vendor_code=label_field(label, "V"), eo_number="",
+                    vendor_code=(t.get("vendor_code") or "").strip() or label_field(label, "V"), eo_number="",
                     lot_no=record.get("trace_select") or record.get("trace_shift") or label,
                     qty=qty, count=count, emp="", machine_id=t.get("machine_id", ""))
 
@@ -2611,6 +2611,20 @@ class TestConsolePage(tk.Frame):
 
     # ---- NG part: the next test waits until the part is put in the NG box (input P0001A)
     NG_BOX_TEXT = "NG part: put it in the NG box"
+
+    @property
+    def _ng_pending(self):
+        """Kept in settings (test.ng_box_pending), so leaving the page or restarting the
+        program does not clear it."""
+        return bool(self.settings["test"].get("ng_box_pending"))
+
+    @_ng_pending.setter
+    def _ng_pending(self, value):
+        self.settings["test"]["ng_box_pending"] = bool(value)
+        try:
+            save_settings(self.settings)
+        except Exception as exc:
+            _ui.warning(f"NG box state not saved: {exc}")
 
     def _ng_part_done(self, record):
         """A finished NG part blocks the next test until the NG box input turns ON."""
