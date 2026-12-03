@@ -140,3 +140,28 @@ def test_unstable_frames_are_readings_and_overload_is_an_error():
         parse_frame("OL,NT,+9999.99")
     lc = _stream_cell(["US,NT,-0000.40"])
     assert lc.read()[2] == -0.4
+
+
+def test_ni_block_with_one_sample_per_channel():
+    """Samples = 1: nidaqmx gives a number per channel, not a list - still read as lists."""
+    from friction_tester.devices.ni_daq import NIDaq
+
+    class Task:
+        def __init__(self, data):
+            self.data = data
+
+        def read(self, **_k):
+            return self.data
+
+        def stop(self):
+            pass
+
+    daq = NIDaq()
+    daq._cfg = {"samples_per_channel": 1, "sample_rate": 1000.0}
+    daq._task, daq._channels = Task([0.5, 1.5]), ["ai0", "ai1"]
+    assert daq.read_block() == {"ai0": [0.5], "ai1": [1.5]}
+    daq._task, daq._channels = Task(0.25), ["ai0"]
+    assert daq.read_average() == {"ai0": 0.25}
+    daq._cfg["samples_per_channel"] = 2
+    daq._task, daq._channels = Task([[1.0, 3.0], [2.0, 4.0]]), ["ai0", "ai1"]
+    assert daq.read_average() == {"ai0": 2.0, "ai1": 3.0}

@@ -24,4 +24,5 @@ logs/
 # Vision: camera choice, settings and taught models (per machine)
 camera_cfg.ini
 vision_config.json
+vision_config.json.tmp
 vision_models/

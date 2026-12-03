@@ -214,9 +214,15 @@ def load_vision_config() -> dict:
 
 
 def save_vision_config(cfg: dict):
-    with open(_VISION_CFG_PATH, "w") as f:
+    # Written aside and swapped in, as the wires file: a cut-off file would load as
+    # the defaults and every part's model mapping would be lost.
+    tmp = _VISION_CFG_PATH + ".tmp"
+    with open(tmp, "w") as f:
         json.dump(cfg, f, indent=4)
         f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, _VISION_CFG_PATH)
 
 
 def get_vision_controller() -> "VisionController":
@@ -669,7 +675,10 @@ class VisionController:
         }
 
         os.makedirs(_MODELS_DIR, exist_ok=True)
-        filename = f"{part_number}.npz"
+        # Characters Windows does not allow in a file name (a part number such as
+        # 43790/BM400 would otherwise point into a folder); the mapping keeps the real number.
+        safe = "".join("_" if c in '<>:"/\\|?*' or ord(c) < 32 else c for c in part_number).strip(" .")
+        filename = f"{safe or '_'}.npz"
         model_path = os.path.join(_MODELS_DIR, filename)
 
         save_dict = {"config": json.dumps(model_cfg)}

@@ -189,6 +189,9 @@ class NIDaq:
         self._task.stop()
         if len(self._channels) == 1:
             data = [data]
+        # One sample per channel (Samples = 1 on the COM Setting page): nidaqmx returns a
+        # number per channel instead of a list
+        data = [v if isinstance(v, (list, tuple)) else [v] for v in data]
         return {ch: list(vals) for ch, vals in zip(self._channels, data)}
 
     def read_average(self):
