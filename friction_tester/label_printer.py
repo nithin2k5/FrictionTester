@@ -9,6 +9,13 @@ placeholders are replaced if the template contains them (others are left as is):
     {TRACE} {TRACE_SELECT} {TRACE_SHIFT} (traceability code from the scanned label)
     {CABLE} (SELECT / SHIFT for an AT cable's label, BOTH for an MT part's one label)
     {DATE} (YYYY-MM-DD) {TIME} (HH:MM:SS) {DATETIME} {YYYYMMDD} {HHMMSS}
+
+and the same @style@ names as the lot label (lot_label.py):
+
+    @partNumber@ @modelName@ @alcCode@ @vendorCode@ @machineID@ @machineID_NoAlphabet@
+    @lotNo@ / @traceabilityCode@  7-digit label serial (test.label_serial, +1 per label)
+    @station1@ / @station2@       final load of the SELECT / SHIFT cable, 2 decimals
+    @ddMMyy@ @YYMMDD@ @HH:mm:ss@
 """
 
 import ctypes
@@ -17,18 +24,47 @@ import os
 import sys
 from ctypes import wintypes
 
+from .label_scan import label_field
+
 DEFAULT_PRINTER = "FTM_PRINTER"
+CABLES = ("select", "shift")
 PRN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prn_templates")
 
 
-def fields(record, model_row=None):
-    """Placeholder values for one finished part."""
+def station_values(record, shared=None):
+    """{"select": load, "shift": load}: each cable's final load in this record.
+    PC-interface results: the value the verdict judged ("val"). PLC cycle results
+    (kd / shared cycle): the PLC's final per channel, mapped to a cable by
+    channel_cable and scaled by force_scale (raw counts when it is 0)."""
+    shared = shared or {}
+    scale = float(shared.get("force_scale") or 0)
+    cable_ch = {v: int(k) for k, v in (shared.get("channel_cable") or {}).items() if v in CABLES}
+    out = {}
+    for st in record.get("stages") or []:
+        stage = st.get("stage")
+        res = st.get("result") or {}
+        if stage in CABLES and res.get("val") is not None:
+            out[stage] = res["val"]
+        finals = {int(k): v for k, v in (st.get("finals") or {}).items()}
+        for cable in CABLES:
+            if stage in CABLES and stage != cable:
+                continue
+            v = finals.get(cable_ch.get(cable, CABLES.index(cable) + 1))
+            if v is not None:
+                out[cable] = v * scale if scale else v
+    return out
+
+
+def fields(record, model_row=None, extra=None):
+    """Placeholder values for one finished part. extra: vendor_code, machine_id,
+    serial (label serial number), shared (integration.shared, for PLC finals)."""
     row = model_row or {}
+    extra = extra or {}
     now = datetime.datetime.now()
     s = lambda v: "" if v is None else str(v).strip()
     label_select, label_shift = s(record.get("label_select")), s(record.get("label_shift"))
     trace_select, trace_shift = s(record.get("trace_select")), s(record.get("trace_shift"))
-    return {
+    values = {
         "MODEL": s(record.get("model") or row.get("MM_MODEL")),
         "TYPE": s(record.get("type") or row.get("MM_TYPE")),
         "PART_NUMBER": s(record.get("part_number") or row.get("MM_PART_NUMBER")),
@@ -43,12 +79,31 @@ def fields(record, model_row=None):
         "DATE": f"{now:%Y-%m-%d}", "TIME": f"{now:%H:%M:%S}", "DATETIME": f"{now:%Y-%m-%d %H:%M:%S}",
         "YYYYMMDD": f"{now:%Y%m%d}", "HHMMSS": f"{now:%H%M%S}",
     }
+    machine = s(extra.get("machine_id"))
+    serial = f"{int(extra['serial']):07d}" if str(extra.get("serial", "")).strip() else ""
+    loads = station_values(record, extra.get("shared"))
+    load = lambda c: "" if loads.get(c) is None else f"{loads[c]:.2f}"
+    label = values["LABEL"]
+    if not label:
+        label = s(record.get("label_select") or record.get("label_shift"))
+    values.update({
+        "@partNumber@": values["PART_NUMBER"], "@modelName@": values["MODEL"],
+        "@alcCode@": values["ALC_CODE"],
+        "@vendorCode@": s(extra.get("vendor_code")) or (label_field(label, "V") if label else ""),
+        "@lotNo@": serial, "@traceabilityCode@": serial,
+        "@ddMMyy@": f"{now:%d%m%y}", "@YYMMDD@": f"{now:%y%m%d}", "@HH:mm:ss@": f"{now:%H:%M:%S}",
+        "@station1@": load("select"), "@station2@": load("shift"),
+        "@machineID@": machine, "@machineID_NoAlphabet@": machine.lstrip(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"),
+    })
+    return values
 
 
 def render(data, values):
-    """Replace {KEY} placeholders in the template bytes."""
+    """Replace the {KEY} and @key@ placeholders in the template bytes."""
     for key, value in values.items():
-        data = data.replace(b"{" + key.encode("ascii") + b"}", value.encode("utf-8"))
+        token = key if key.startswith("@") else "{" + key + "}"
+        data = data.replace(token.encode("ascii"), value.encode("utf-8"))
     return data
 
 
@@ -61,10 +116,10 @@ def template_path(name):
     return path
 
 
-def print_label(template, record, model_row=None, printer=DEFAULT_PRINTER):
+def print_label(template, record, model_row=None, printer=DEFAULT_PRINTER, extra=None):
     """Fill the template for this part and send it to the printer. Raises on failure."""
     with open(template_path(template), "rb") as f:
-        data = render(f.read(), fields(record, model_row))
+        data = render(f.read(), fields(record, model_row, extra))
     send_raw(printer or DEFAULT_PRINTER, data, f"FTM label {record.get('model') or ''}".strip())
 
 

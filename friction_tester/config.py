@@ -107,6 +107,9 @@ DEFAULT_SETTINGS = {
         "lot_printer_name": "LOTPRINTER",
         "lot_label_enabled": True,
         "machine_id": "2",         # @machineID@ on the lot label (COM Setting page)
+        # @vendorCode@ on the part label (COM Setting page); blank = the scanned label's V field
+        "vendor_code": "",
+        "label_serial": 0,         # last @lotNo@ / @traceabilityCode@ printed (7 digits, +1 per part label)
         "model_info": {},          # customer / ALC code of the loaded model, for the label fields
         # How the Test Console talks to the PLC.
         #   "kd":           client's updated reference "plc kd.pdf" (NLF, X axis):

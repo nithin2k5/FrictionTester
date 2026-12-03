@@ -1241,7 +1241,9 @@ class TestConsolePage(tk.Frame):
                                        "model": record["model"], "type": record["type"],
                                        "part_number": record.get("part_number", ""),
                                        f"label_{cable}": record.get(f"label_{cable}", ""),
-                                       f"trace_{cable}": record.get(f"trace_{cable}", "")},
+                                       f"trace_{cable}": record.get(f"trace_{cable}", ""),
+                                       "stages": [s for s in record.get("stages") or []
+                                                  if s.get("stage") == cable]},
                                       what=f"Part OK ({cable.upper()} label)")
         else:
             self._print_label(dict(record, cable="BOTH"))
@@ -1389,10 +1391,25 @@ class TestConsolePage(tk.Frame):
                              theme.FAIL, 10)
             return
         record, info = copy.deepcopy(record), dict(t.get("model_info") or {})
+        # One serial per printed label, taken here on the UI thread so two labels never share one
+        # (a failed print leaves a gap rather than reusing the number).
+        try:
+            serial = int(t.get("label_serial") or 0) + 1
+        except (TypeError, ValueError):
+            serial = 1
+        if not 0 < serial < 10_000_000:          # 7 digits: wrap after 9999999
+            serial = 1
+        t["label_serial"] = serial
+        try:
+            save_settings(self.settings)
+        except Exception:
+            pass                                  # the label still prints; the count is saved next time
+        extra = {"vendor_code": t.get("vendor_code", ""), "machine_id": t.get("machine_id", ""),
+                 "serial": serial, "shared": copy.deepcopy(self.integration.get("shared") or {})}
 
         def worker():
             try:
-                label_printer.print_label(template, record, info, printer)
+                label_printer.print_label(template, record, info, printer, extra)
                 err = None
             except Exception as exc:
                 err = exc

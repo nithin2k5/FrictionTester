@@ -108,7 +108,7 @@ class ComPortPage(tk.Frame):
         """Every editable field as typed (PLC, loadcells, NI DAQ device and sensor rows)."""
         fields = [self.cb_plc_port, self.cb_plc_baud, self.ent_plc_station, self.ent_plc_bits,
                   self.ent_reg_addr, self.ent_reg_points, self.cb_daq_dev, self.cb_daq_term,
-                  self.ent_daq_rate, self.ent_daq_samples, self.ent_machine_id]
+                  self.ent_daq_rate, self.ent_daq_samples, self.ent_machine_id, self.ent_vendor_code]
         for w in self.lc_rows:
             fields += [w["port"], w["baud"], w["id"]]
         for w in self.sensor_rows:
@@ -819,13 +819,18 @@ class ComPortPage(tk.Frame):
 
     # ============================================================ machine
     def _build_machine_card(self, parent):
-        body = self._card(parent, "Machine", "Machine ID  ·  printed as MC ID on the lot label")
+        body = self._card(parent, "Machine", "Machine ID  ·  printed as MC ID on the lot label  ·  "
+                                             "Vendor Code  ·  @vendorCode@ on the part label")
         row = tk.Frame(body, bg=CARD_BG)
         row.pack(fill="x")
         self._label(row, "Machine ID", fg=theme.HEADER_FG, size=9, bold=True).pack(side="left", padx=(8, 6))
         self.ent_machine_id = self._entry(row, self.settings["test"].get("machine_id", ""), width=10,
                                           justify="center")
         self.ent_machine_id.pack(side="left")
+        self._label(row, "Vendor Code", fg=theme.HEADER_FG, size=9, bold=True).pack(side="left", padx=(16, 6))
+        self.ent_vendor_code = self._entry(row, self.settings["test"].get("vendor_code", ""), width=10,
+                                           justify="center")
+        self.ent_vendor_code.pack(side="left")
         self._label(row, "Then Save.", fg=theme.MUTED, size=9).pack(side="left", padx=(10, 0))
 
     # ================================================================ log
@@ -881,6 +886,7 @@ class ComPortPage(tk.Frame):
             self.settings["loadcells"] = [self._lc_config(i) for i in range(len(self.loadcells))]
             self.settings["daq"] = self._daq_config()
             self.settings["test"]["machine_id"] = self.ent_machine_id.get().strip()
+            self.settings["test"]["vendor_code"] = self.ent_vendor_code.get().strip()
             save_settings(self.settings)
         except Exception as exc:
             self.log(f"Settings not saved: {exc}")

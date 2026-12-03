@@ -300,3 +300,33 @@ def test_console_scan_is_refused_when_the_database_cannot_check(monkeypatch):
     monkeypatch.setattr(db, "claim_trace", down)
     page.scan("select", lbl("261023I1G1A0000002"))
     assert not page.ctl.sent and "needs the database" in page.status[-1]
+
+
+def test_label_printer_fills_the_at_placeholders():
+    from friction_tester import label_printer
+    record = {"model": "NLF", "part_number": "PN-1", "cable": "SELECT", "verdict": "OK",
+              "label_select": "AB12", "stages": [{"stage": "select", "result": {"val": 1.234}},
+                                                 {"stage": "shift", "result": {"val": 2.5}}]}
+    f = label_printer.fields(record, {"MM_ALC_CODE": "A1"},
+                             {"vendor_code": "T01", "machine_id": "M2", "serial": 42})
+    out = label_printer.render(b"@partNumber@|@modelName@|@alcCode@|@vendorCode@|@lotNo@|"
+                               b"@traceabilityCode@|@station1@|@station2@|@machineID_NoAlphabet@|{ALC_CODE}", f)
+    assert out == b"PN-1|NLF|A1|T01|0000042|0000042|1.23|2.50|2|A1"
+    assert len(f["@YYMMDD@"]) == 6 and len(f["@ddMMyy@"]) == 6 and f["@HH:mm:ss@"].count(":") == 2
+
+
+def test_label_station_values_from_plc_finals():
+    from friction_tester import label_printer
+    rec = {"stages": [{"stage": "both", "finals": {"1": 120, "2": 250}}]}
+    assert label_printer.station_values(rec) == {"select": 120, "shift": 250}
+    shared = {"channel_cable": {"1": "shift", "2": "select"}, "force_scale": 0.01}
+    v = label_printer.station_values(rec, shared)
+    assert abs(v["select"] - 2.5) < 1e-9 and abs(v["shift"] - 1.2) < 1e-9
+    at = {"stages": [{"stage": "shift", "finals": {"1": 7, "2": 9}}]}
+    assert label_printer.station_values(at) == {"shift": 9}
+
+
+def test_label_blank_without_serial_or_vendor():
+    from friction_tester import label_printer
+    f = label_printer.fields({"verdict": "OK"})
+    assert f["@lotNo@"] == "" and f["@vendorCode@"] == "" and f["@station1@"] == ""
