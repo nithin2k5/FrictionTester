@@ -16,7 +16,9 @@ SETTINGS_FILE = Path(__file__).resolve().parent.parent / "settings.json"
 # 13 = traceability uniqueness check (test.scan.unique_trace) turned off for now.
 # 14 = both axes may run together (machine_profile.mt_parallel_verified true): MT and AT test both cables at once.
 # 15 = test.machine_id (lot label MC ID) 2 when blank; editable on the COM Setting page.
-SETTINGS_VERSION = 15
+# 16 = ALARM RESET enabled: machine_profile.timeouts.alarm_reset_pulse 0.5 s when it was unset.
+SETTINGS_VERSION = 16
+ALARM_RESET_PULSE_S = 0.5
 
 LOADCELL_KGF_PER_V = 10.0      # indicator analogue output on the NI card: ~0.197 V at 1.97 kgf
 LVDT_MM_PER_V = 10.0           # LVDT output on the NI card: 10 V over 100 mm
@@ -220,7 +222,7 @@ DEFAULT_SETTINGS = {
                 "freshness": 1.0, "echo": 1.5, "accept": 3.0, "stroke": 30.0, "home": 60.0,
                 "meas_start": 8.0, "release": 3.0, "power_up": 20.0, "meas_dwell": 1.0, "meas_settle": 0.5,
                 "stroke_min_hold": 1.5, "params": 3.0, "params_settle": 0.5, "part": 600.0,
-                "alarm_reset_pulse": None,        # s, from the drive requirements; None = disabled
+                "alarm_reset_pulse": ALARM_RESET_PULSE_S,   # s; the IAI drives reset on the ON edge
                 "alarm_reset_check": 3.0,
             },
             "measurement": {
@@ -456,6 +458,12 @@ def migrate(loaded):
             notes.append("test.machine_id set to 2 (the lot label's MC ID)")
             t["machine_id"] = "2"
         loaded["settings_version"] = 15
+    if version < 16:
+        tm = ((loaded.get("test") or {}).get("machine_profile") or {}).get("timeouts")
+        if isinstance(tm, dict) and not tm.get("alarm_reset_pulse"):
+            notes.append(f"timeouts.alarm_reset_pulse set to {ALARM_RESET_PULSE_S:g} s: ALARM RESET is enabled")
+            tm["alarm_reset_pulse"] = ALARM_RESET_PULSE_S
+        loaded["settings_version"] = 16
     if notes:
         loaded["migrated"] = notes
     return loaded

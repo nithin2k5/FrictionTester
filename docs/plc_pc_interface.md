@@ -79,8 +79,8 @@ limit of that direction reached. — implemented, simulated.
 
 Alarm reset (p27–28): `P00033 = (M00105 AND M0010D) OR (NOT M00105 AND M0700A)`, `P00037 = (M00205 AND
 M0020D) OR (NOT M00205 AND M0700E)` — the PC branch works only while the local/PC selector M00105 /
-M00205 is OFF. App: one pulse of `timeouts.alarm_reset_pulse` seconds per operator press (**None by
-default → disabled until the drive requirement is known**); refused if the selector is read ON or the
+M00205 is OFF. App: one pulse of `timeouts.alarm_reset_pulse` seconds per operator press (**0.5 s since
+settings v16** - the IAI drives reset on the ON edge; null / 0 disables it); refused if the selector is read ON or the
 alarm-normal input is already ON; if alarm-normal does not return it is reported and **not retried**.
 — implemented, simulated.
 

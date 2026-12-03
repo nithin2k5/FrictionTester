@@ -197,7 +197,7 @@
         "params": 3.0,
         "params_settle": 0.5,
         "part": 600.0,
-        "alarm_reset_pulse": null,
+        "alarm_reset_pulse": 0.5,
         "alarm_reset_check": 3.0
       },
       "measurement": {

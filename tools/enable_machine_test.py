@@ -17,7 +17,7 @@ What "enable" sets (and what it deliberately leaves off):
   internal_bits_enabled            true   (M00051.. completion flags read natively)
   measurement judge/sign/bounds    peak / absolute / inclusive  (commissioning values)
   mt_parallel_verified             unchanged (true since settings v14: both cables together)
-  timeouts.alarm_reset_pulse       unchanged (None: alarm reset stays disabled)
+  timeouts.alarm_reset_pulse       unchanged (0.5 s since settings v16)
   commissioning.*                  unchanged - nothing is marked "verified"
 """
 

@@ -96,7 +96,7 @@ def test_no_m00029_default_and_old_settings_migrated():
     assert s["test"]["commands"]["test_run"] == "" and s["test"]["integration"]["mode"] == "kd"
     old = migrate({"test": {"integration": {"mode": "independent"}, "commands": {"test_run": "M00029"}}})
     assert old["test"]["commands"]["test_run"] == "" and old["test"]["integration"]["mode"] == "kd"
-    assert old["settings_version"] == 15 and len(old["migrated"]) == 3
+    assert old["settings_version"] == 16 and len(old["migrated"]) == 3
 
 
 def test_unverified_mapping_writes_nothing():
@@ -128,3 +128,13 @@ def test_aborted_cycle_is_not_recorded():
     c = run(settings(), sim, [0, 1])
     assert c._flow == "idle" and not c.recorded
     assert "without confirmed result" in c.messages[-1]
+
+
+def test_settings_v16_enables_alarm_reset():
+    from friction_tester.config import migrate
+    new = migrate({"settings_version": 15, "test": {"machine_profile": {"timeouts": {"alarm_reset_pulse": None}}}})
+    assert new["settings_version"] == 16
+    assert new["test"]["machine_profile"]["timeouts"]["alarm_reset_pulse"] == 0.5
+    assert "ALARM RESET is enabled" in new["migrated"][-1]
+    kept = migrate({"settings_version": 15, "test": {"machine_profile": {"timeouts": {"alarm_reset_pulse": 1.0}}}})
+    assert kept["test"]["machine_profile"]["timeouts"]["alarm_reset_pulse"] == 1.0     # a set value is kept

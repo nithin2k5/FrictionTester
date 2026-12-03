@@ -62,7 +62,7 @@ DEFAULT_TIMEOUTS = {
     "meas_dwell": 1.0,    # fallback only: minimum hold of the measurement-start request
     "meas_settle": 0.5,   # fallback only: after releasing measurement start
     "stroke_min_hold": 1.5,   # position_fallback only (ladder step timing)
-    "alarm_reset_pulse": None,  # s - from the drive requirements; None = alarm reset disabled
+    "alarm_reset_pulse": 0.5,   # s - the IAI drives reset on the ON edge; None / 0 = alarm reset disabled
     "alarm_reset_check": 3.0,   # alarm-normal must return within this time
 }
 

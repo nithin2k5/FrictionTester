@@ -66,7 +66,7 @@ testing (MT and AT: both cables together) needs `mt_parallel_verified`; results 
 - **Faults** (timeouts, disconnects, drive faults) latch: RUN is refused until the machine is
   inspected and STOP acknowledges the fault.
 - **ORIGIN / Move Origin** run the home handshake; **ALARM RESET** sends one pulse of
-  `timeouts.alarm_reset_pulse` (disabled until set) through the PLC's local/PC arbitration.
+  `timeouts.alarm_reset_pulse` (0.5 s; null / 0 disables it) through the PLC's local/PC arbitration.
 - **Results**: OK / NG are counted; INCOMPLETE / ABORTED are saved with reasons and not counted. Parts are
   saved idempotently with a backlog file; counters change on the confirmed save; RUN waits while a
   part is unsaved.
