@@ -21,8 +21,8 @@
 #      folder with its _internal/ folder, so it uses the same settings.json, data/,
 #      prn_templates/ and vision files as running from source.
 #   7. desktop shortcut "Friction Tester"
-#      Windows: Friction Tester.lnk -> FrictionTester.exe (its console window shows the PLC
-#               log), or run.bat with --no-exe
+#      Windows: Friction Tester.lnk -> FrictionTester.exe (no terminal window), or run.bat
+#               with --no-exe (its terminal window shows the operator / PLC log)
 #      Linux:   friction-tester.desktop -> venv/bin/python main.py
 
 set -u
@@ -150,7 +150,7 @@ if [ "$WINDOWS" = 1 ] && [ "$DO_EXE" = 1 ]; then
     rm -rf "$BUILD"
     # mysql.connector loads its error texts and nidaqmx its version metadata at run time:
     # PyInstaller does not see those imports by itself.
-    if "$VPY" -m PyInstaller --noconfirm --clean --onedir --console --name FrictionTester \
+    if "$VPY" -m PyInstaller --noconfirm --clean --onedir --windowed --name FrictionTester \
             --distpath "$BUILD/dist" --workpath "$BUILD/work" --specpath "$BUILD" \
             --collect-submodules mysql.connector --collect-all nidaqmx --collect-all nitypes \
             --hidden-import pymodbus.client --log-level WARN main.py \

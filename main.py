@@ -75,14 +75,22 @@ def _end_process():
 
 if __name__ == "__main__":
     if getattr(sys, "frozen", False):
-        # FrictionTester.exe: an error at start-up would close the console window before
-        # it could be read (run.bat paused for that)
+        # FrictionTester.exe has no terminal window: an error at start-up is shown in a
+        # pop-up, otherwise the program would just not appear
         try:
             main()
         except Exception:
             import traceback
-            traceback.print_exc()
-            input("Friction Tester stopped with the error above. Press Enter to close.")
+            try:
+                err = tk.Tk()
+                err.withdraw()
+                messagebox.showerror(
+                    Tri("Friction Tester", "Friction Tester", "Friction Tester"),
+                    Tri("Friction Tester could not start.", "Friction Tester தொடங்க முடியவில்லை.",
+                        "Friction Tester शुरू नहीं हो सका।", traceback.format_exc()[-1500:]), parent=err)
+                err.destroy()
+            except Exception:
+                pass
             raise
     else:
         main()
