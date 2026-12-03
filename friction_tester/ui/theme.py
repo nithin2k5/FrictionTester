@@ -10,6 +10,28 @@ from tkinter import ttk
 
 FONT = "Arial"
 
+# Text size choices (COM Setting page, settings ui.text_scale): label -> factor. Every font
+# is a point size, so one Tk scaling factor set at start-up enlarges all of them.
+TEXT_SCALES = {"100%": 1.0, "115%": 1.15, "130%": 1.3}
+
+
+def text_scale_label(scale):
+    """The TEXT_SCALES label nearest to a stored factor."""
+    try:
+        scale = float(scale)
+    except (TypeError, ValueError):
+        scale = 1.0
+    return min(TEXT_SCALES, key=lambda k: abs(TEXT_SCALES[k] - scale))
+
+
+def apply_text_scale(root, scale):
+    """Enlarge every font by `scale` (before any widget is made: Tk keeps a font's size
+    once it has been used). Unknown values fall back to 100 %."""
+    factor = TEXT_SCALES[text_scale_label(scale)]
+    if factor != 1.0:
+        root.tk.call("tk", "scaling", float(root.tk.call("tk", "scaling")) * factor)
+    return factor
+
 L_BG = "#e3e7eb"            # work area behind the panels
 L_SURFACE = "#ffffff"       # panels, cards, dialogs
 L_SURFACE_2 = "#f2f4f6"     # card title strips, table headings, idle tiles

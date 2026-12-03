@@ -108,7 +108,7 @@ class ComPortPage(tk.Frame):
         """Every editable field as typed (PLC, loadcells, NI DAQ device and sensor rows)."""
         fields = [self.cb_plc_port, self.cb_plc_baud, self.ent_plc_station, self.ent_plc_bits,
                   self.ent_reg_addr, self.ent_reg_points, self.cb_daq_dev, self.cb_daq_term,
-                  self.ent_daq_rate, self.ent_daq_samples, self.ent_machine_id, self.ent_vendor_code]
+                  self.ent_daq_rate, self.ent_daq_samples, self.ent_machine_id, self.ent_vendor_code, self.cb_text_size]
         for w in self.lc_rows:
             fields += [w["port"], w["baud"], w["id"]]
         for w in self.sensor_rows:
@@ -831,7 +831,12 @@ class ComPortPage(tk.Frame):
         self.ent_vendor_code = self._entry(row, self.settings["test"].get("vendor_code", ""), width=10,
                                            justify="center")
         self.ent_vendor_code.pack(side="left")
-        self._label(row, "Then Save.", fg=theme.MUTED, size=9).pack(side="left", padx=(10, 0))
+        self._label(row, "Text size", fg=theme.HEADER_FG, size=9, bold=True).pack(side="left", padx=(16, 6))
+        self.cb_text_size = self._combo(row, list(T.TEXT_SCALES), T.text_scale_label(
+            (self.settings.get("ui") or {}).get("text_scale", 1.0)), width=6)
+        self.cb_text_size.pack(side="left")
+        self._label(row, "Then Save. Text size changes when the program is started again.",
+                    fg=theme.MUTED, size=9).pack(side="left", padx=(10, 0))
 
     # ================================================================ log
     def _build_log_card(self, parent):
@@ -887,10 +892,15 @@ class ComPortPage(tk.Frame):
             self.settings["daq"] = self._daq_config()
             self.settings["test"]["machine_id"] = self.ent_machine_id.get().strip()
             self.settings["test"]["vendor_code"] = self.ent_vendor_code.get().strip()
+            old_scale = (self.settings.get("ui") or {}).get("text_scale", 1.0)
+            new_scale = T.TEXT_SCALES.get(self.cb_text_size.get(), 1.0)
+            self.settings.setdefault("ui", {})["text_scale"] = new_scale
             save_settings(self.settings)
         except Exception as exc:
             self.log(f"Settings not saved: {exc}")
             return False
         self._saved_state = self._form_state()
         self.log("Settings saved.")
+        if T.text_scale_label(old_scale) != T.text_scale_label(new_scale):
+            self.log(f"Text size {self.cb_text_size.get()}: close and start the program again to see it.")
         return True

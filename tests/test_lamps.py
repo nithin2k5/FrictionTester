@@ -215,3 +215,25 @@ def test_ng_block_is_kept_in_settings(monkeypatch):
     assert Page(settings)._ng_pending is True and saved == [True]     # a reopened page still blocks
     Page(settings)._ng_pending = False
     assert Page(settings)._ng_pending is False and saved == [True, False]
+
+
+def test_text_scale_choices():
+    from friction_tester.ui import theme
+    assert theme.text_scale_label(1.15) == "115%" and theme.text_scale_label("bad") == "100%"
+    assert theme.text_scale_label(1.29) == "130%"
+
+    class Root:
+        class tk:
+            calls = []
+            value = 1.25
+
+            @classmethod
+            def call(cls, *args):
+                cls.calls.append(args)
+                if len(args) == 3:
+                    cls.value = args[2]
+                return cls.value
+
+    assert theme.apply_text_scale(Root, 1.3) == 1.3 and abs(Root.tk.value - 1.25 * 1.3) < 1e-9
+    Root.tk.calls.clear()
+    assert theme.apply_text_scale(Root, 1.0) == 1.0 and Root.tk.calls == []      # 100 %: left alone

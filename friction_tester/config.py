@@ -25,6 +25,8 @@ LVDT_MM_PER_V = 10.0           # LVDT output on the NI card: 10 V over 100 mm
 
 DEFAULT_SETTINGS = {
     "settings_version": SETTINGS_VERSION,
+    # Text size of the whole program (COM Setting page): 1.0 = 100 %, 1.15, 1.3. Read at start-up.
+    "ui": {"text_scale": 1.0},
     # LS XGB over RS232, Modbus RTU
     "plc": {
         "port": "",

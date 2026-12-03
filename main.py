@@ -9,7 +9,7 @@ import tkinter as tk
 from friction_tester import console_log, single_instance
 from friction_tester.config import load_settings
 from friction_tester.devices import Loadcell, NIDaq, XGBPlc
-from friction_tester.ui import App
+from friction_tester.ui import App, theme
 from friction_tester.ui import alert as messagebox
 from friction_tester.ui.alert import Tri
 
@@ -32,9 +32,11 @@ def main():
         return
 
     root = tk.Tk()
+    settings = load_settings()
+    theme.apply_text_scale(root, (settings.get("ui") or {}).get("text_scale", 1.0))
     plc, daq = XGBPlc(), NIDaq()
     loadcells = [Loadcell(1), Loadcell(2)]
-    app = App(root, load_settings(), plc, daq, loadcells)
+    app = App(root, settings, plc, daq, loadcells)
 
     # Closing (window X) is App.close(): stop page work, then
     # release PLC, loadcells and NI DAQ, then destroy the window.
