@@ -34,6 +34,10 @@ def main():
         return
 
     root = tk.Tk()
+    try:                                # window and taskbar icon (the .exe also has it built in)
+        root.iconbitmap(default=os.path.join(APP_ROOT, "FrictionTester.ico"))
+    except tk.TclError:
+        pass
     settings = load_settings()
     theme.apply_text_scale(root, (settings.get("ui") or {}).get("text_scale", 1.0))
     plc, daq = XGBPlc(), NIDaq()

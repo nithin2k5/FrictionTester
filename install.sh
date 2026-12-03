@@ -153,7 +153,7 @@ if [ "$WINDOWS" = 1 ] && [ "$DO_EXE" = 1 ]; then
     if "$VPY" -m PyInstaller --noconfirm --clean --onedir --windowed --name FrictionTester \
             --distpath "$BUILD/dist" --workpath "$BUILD/work" --specpath "$BUILD" \
             --collect-submodules mysql.connector --collect-all nidaqmx --collect-all nitypes \
-            --hidden-import pymodbus.client --log-level WARN main.py \
+            --hidden-import pymodbus.client --icon "$ROOT/FrictionTester.ico" --log-level WARN main.py \
        && [ -f "$BUILD/dist/FrictionTester/FrictionTester.exe" ]; then
         rm -rf "$ROOT/_internal" "$EXE"
         # Antivirus often still holds the files it is scanning for a moment after the build,
@@ -187,7 +187,7 @@ if [ "$DO_SHORTCUT" = 1 ]; then
             TARGET="$WROOT\\FrictionTester.exe"; ICON="$WROOT\\FrictionTester.exe,0"; VIA="FrictionTester.exe"
         else
             [ -f "$ROOT/run.bat" ] || fail "run.bat is missing (the shortcut starts the app with it)"
-            TARGET="$WROOT\\run.bat"; ICON="$WROOT\\venv\\Scripts\\python.exe,0"; VIA="run.bat"
+            TARGET="$WROOT\\run.bat"; ICON="$WROOT\\FrictionTester.ico,0"; VIA="run.bat"
         fi
         if powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
             \$desk = [Environment]::GetFolderPath('Desktop')
