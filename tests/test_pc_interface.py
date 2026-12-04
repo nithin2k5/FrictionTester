@@ -2178,4 +2178,6 @@ def test_results_table_gets_the_spike_columns_on_upgrade():
     added = [q for q in cur.sql if "ADD COLUMN" in q]
     assert added == [f"ALTER TABLE {db.RESULTS_TABLE} ADD COLUMN TR_SPIKE_LIMIT DECIMAL(14,3) AFTER TR_DETAIL",
                      f"ALTER TABLE {db.RESULTS_TABLE} ADD COLUMN TR_SPIKE_COUNT INT AFTER TR_SPIKE_LIMIT",
-                     f"ALTER TABLE {db.RESULTS_TABLE} ADD COLUMN TR_SPIKES JSON AFTER TR_SPIKE_COUNT"]
+                     f"ALTER TABLE {db.RESULTS_TABLE} ADD COLUMN TR_SPIKES JSON AFTER TR_SPIKE_COUNT",
+                     f"ALTER TABLE {db.RESULTS_TABLE} ADD COLUMN TR_LOT_NO VARCHAR(16) AFTER TR_SPIKES"]
+    assert f"ALTER TABLE {db.RESULTS_TABLE} ADD KEY idx_tr_lot_no (TR_LOT_NO)" in cur.sql

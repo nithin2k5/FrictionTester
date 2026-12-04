@@ -41,7 +41,8 @@ CH2_COLS = [f"TR_CH2_{d}_{i}" for d in ("FWD", "RET") for i in (1, 2, 3)] + ["TR
 
 # Result list: (column, heading, width, anchor)
 LIST_COLS = ([("TR_DATETIME", "Date / time", 140, "w"), ("TR_STAGE", "Cable", 70, "center"),
-              ("TR_LABEL", "Label", 130, "w"), ("TR_STAGE_RESULT", "Result", 118, "center"),
+              ("TR_LABEL", "Label", 130, "w"), ("TR_LOT_NO", "Lot No", 70, "center"),
+              ("TR_STAGE_RESULT", "Result", 118, "center"),
               ("TR_LOT_RESULT", "Part", 118, "center")]
              + [(c, f"PULL {i}", 68, "e") for i, c in enumerate(PULL_COLS, 1)]
              + [(c, f"PUSH {i}", 68, "e") for i, c in enumerate(PUSH_COLS, 1)]
@@ -52,7 +53,7 @@ NUMERIC_COLS = set(PULL_COLS + PUSH_COLS + CH2_COLS + ["TR_CH1_FINAL", "VAL", "T
 # CSV headings for the stored columns
 CSV_HEADINGS = {"ID": "ID", "TR_PART_UID": "Part UID", "TR_DATETIME": "Date / time", "TR_MODEL": "Model",
                 "TR_MODEL_TYPE": "Type", "TR_PART_NUMBER": "Part number", "TR_STAGE": "Cable",
-                "TR_LABEL": "Label", "TR_STAGE_RESULT": "Cable result", "TR_CH1_FINAL": "Max", "VAL": "Val",
+                "TR_LABEL": "Label", "TR_LOT_NO": "Lot No", "TR_STAGE_RESULT": "Cable result", "TR_CH1_FINAL": "Max", "VAL": "Val",
                 "TR_CH2_FINAL": "CH2 final", "TR_CH1_LIMIT_NG": "NG flag", "TR_CH2_LIMIT_NG": "CH2 NG flag",
                 "TR_LOT_VALUE": "Lot", "TR_LOT_RESULT": "Part result", "TR_SOURCE": "Source",
                 "TR_SPIKE_LIMIT": "Spike limit", "TR_SPIKE_COUNT": "Spikes"}
@@ -67,6 +68,8 @@ def _shown(r, col):
     The scanned label stays in the database and in TBL_SCANS."""
     if col == "TR_LABEL" and (r.get("TR_LOT_RESULT") or "").upper() == "NG":
         return "-"
+    if col == "TR_LOT_NO" and not r.get(col):
+        return "-"                     # no label printed (NG / INCOMPLETE part), or before lot numbers
     return r.get(col)
 
 
@@ -312,7 +315,8 @@ class ReportPage(tk.Frame):
         for key, caption, r, c in (("TR_DATETIME", "Time", 0, 0),
                                    ("TR_MODEL", "Model", 1, 0), ("TR_STAGE", "Cable", 1, 2),
                                    ("TR_LABEL", "Label", 2, 0), ("TR_MODEL_TYPE", "Type", 2, 2),
-                                   ("TR_PART_NUMBER", "Part no.", 3, 0), ("TR_LOT_RESULT", "Part", 3, 2)):
+                                   ("TR_PART_NUMBER", "Part no.", 3, 0), ("TR_LOT_RESULT", "Part", 3, 2),
+                                   ("TR_LOT_NO", "Lot No", 4, 0)):
             self._label(info, caption, fg=theme.MUTED, size=9).grid(row=r, column=c, sticky="w", padx=(0, 6), pady=1)
             self.info[key] = self._label(info, "—", size=10, anchor="w")
             self.info[key].grid(row=r, column=c + 1, columnspan=3 if key == "TR_DATETIME" else 1, sticky="w",

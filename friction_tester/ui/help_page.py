@@ -346,6 +346,12 @@ CHAPTERS = [
     ("p", "Filter the saved results, see the part summary, select a row for its readings, and "
           "export to CSV. The selected cycle shows its values against the LOAD limits, why it was "
           "NG / INCOMPLETE, and a small Load-Stroke graph - click the graph to enlarge it."),
+    ("kv", [
+        ("Lot No", "The 5-digit number printed on the cable's part label (@lotNo@). AT: SELECT and "
+                   "SHIFT each have their own; MT: one for the part. \"-\" = no label was printed "
+                   "(NG / INCOMPLETE part). Type it in Label / lot to find the result."),
+        ("Label", "The scanned cable label; \"-\" on both rows of an NG part."),
+    ]),
 ]),
 
 ("Admin", [

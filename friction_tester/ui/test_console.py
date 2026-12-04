@@ -1277,10 +1277,12 @@ class TestConsolePage(tk.Frame):
         self._finish_scans(record)
         self._note_part_date()
         self._ng_part_done(record)
+        # Lot number = the serial printed as @lotNo@ on the label, stored with the result
+        # (record "lot_no_<cable>"; none for a part without labels).
         if record.get("type") == "AT":
             if record.get("verdict") == "OK":
                 for cable in ("select", "shift"):
-                    self._print_label({"part_id": record["part_id"], "verdict": "OK", "cable": cable.upper(),
+                    record[f"lot_no_{cable}"] = self._print_label({"part_id": record["part_id"], "verdict": "OK", "cable": cable.upper(),
                                        "model": record["model"], "type": record["type"],
                                        "part_number": record.get("part_number", ""),
                                        f"label_{cable}": record.get(f"label_{cable}", ""),
@@ -1290,7 +1292,11 @@ class TestConsolePage(tk.Frame):
                                        "stages": list(record.get("stages") or [])},
                                       what=f"Part OK ({cable.upper()} label)")
         else:
-            self._print_label(dict(record, cable="BOTH"))
+            lot_no = self._print_label(dict(record, cable="BOTH"))
+            if lot_no:
+                for st in record.get("stages") or []:
+                    record[f"lot_no_{st.get('stage')}"] = lot_no
+                record["lot_no_both"] = lot_no
         try:
             self._append_result_row(record)
         except Exception as exc:
@@ -1424,9 +1430,10 @@ class TestConsolePage(tk.Frame):
 
     def _print_label(self, record, what="Part OK"):
         """An OK part / cable: print the loaded model's PRN template on the label printer
-        (worker thread). `what` names it in the status line."""
+        (worker thread). `what` names it in the status line. Returns the label's lot number
+        (the 5-digit @lotNo@ serial, e.g. "00015"), or None when no label is printed."""
         if record.get("verdict") != "OK":
-            return
+            return None
         from .. import label_printer
         self._label_error = None
         t = self.settings["test"]
@@ -1435,7 +1442,7 @@ class TestConsolePage(tk.Frame):
         if not template:
             self._set_status(f"{what} - no label printed: the model has no PRN Template (Model Settings)",
                              theme.FAIL, 10)
-            return
+            return None
         record, info = copy.deepcopy(record), dict(t.get("model_info") or {})
         # One serial per printed label, taken here on the UI thread so two labels never share one
         # (a failed print leaves a gap rather than reusing the number).
@@ -1474,6 +1481,7 @@ class TestConsolePage(tk.Frame):
                 self._set_status(f"{what} - {self._label_error}", theme.FAIL, 15)
 
         threading.Thread(target=worker, daemon=True).start()
+        return f"{serial:05d}"
 
     # ---- lot (box) and lot label, as in the FeederCable tester (friction_tester/lot_label.py)
     def _lot_log(self, text):

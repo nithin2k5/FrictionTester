@@ -236,7 +236,7 @@ RESULT_COLUMNS = (
     + _CH_COLS
     + ["TR_CH1_FINAL", "TR_CH2_FINAL", "TR_CH1_LIMIT_NG", "TR_CH2_LIMIT_NG",
        "TR_LOT_VALUE", "TR_LOT_RESULT", "TR_SOURCE", "TR_DETAIL",
-       "TR_SPIKE_LIMIT", "TR_SPIKE_COUNT", "TR_SPIKES"]
+       "TR_SPIKE_LIMIT", "TR_SPIKE_COUNT", "TR_SPIKES", "TR_LOT_NO"]
 )
 # Large JSON columns: not read by the result list
 BULK_COLUMNS = ("TR_DETAIL", "TR_SPIKES")
@@ -245,6 +245,10 @@ BULK_COLUMNS = ("TR_DETAIL", "TR_SPIKES")
 # (JSON; the colour is the trace's: PULL blue, PUSH orange).
 # Added after the first release: _migrate_results adds them to an existing table.
 SPIKE_COLUMNS = {"TR_SPIKE_LIMIT": "DECIMAL(14,3)", "TR_SPIKE_COUNT": "INT", "TR_SPIKES": "JSON"}
+# Lot number: the 5-digit serial printed as @lotNo@ on this cable's part label (AT: each cable
+# its own; MT: the one label's on both rows). Blank when no label printed (NG / INCOMPLETE).
+# Added after the first release: _migrate_results adds it to an existing table.
+LOT_NO_COLUMNS = {"TR_LOT_NO": "VARCHAR(16)"}
 
 RESULTS_SCHEMA = f"""
     CREATE TABLE IF NOT EXISTS {RESULTS_TABLE} (
@@ -269,9 +273,11 @@ RESULTS_SCHEMA = f"""
         TR_SPIKE_LIMIT DECIMAL(14,3),
         TR_SPIKE_COUNT INT,
         TR_SPIKES JSON,
+        TR_LOT_NO VARCHAR(16),
         TR_CREATED TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         KEY idx_tr_part (TR_PART_UID),
         KEY idx_tr_lot (TR_LOT_VALUE),
+        KEY idx_tr_lot_no (TR_LOT_NO),
         KEY idx_tr_datetime (TR_DATETIME)
     )
 """
@@ -322,6 +328,7 @@ def _pc_result_rows(record, part_uid, source):
             "TR_SPIKE_LIMIT": res.get("spike_limit"), "TR_SPIKE_COUNT": res.get("spike_count"),
             "TR_SPIKES": (json.dumps(res.get("spikes") or [], default=str)
                           if res.get("spike_limit") is not None else None),
+            "TR_LOT_NO": record.get(f"lot_no_{st['stage']}") or None,
         }
         for ch in (1, 2):
             for d in ("FWD", "RET"):
@@ -384,6 +391,7 @@ def result_rows(record, part_uid, source):
             "TR_LOT_RESULT": record.get("verdict"),
             "TR_SOURCE": source,
             "TR_SPIKE_LIMIT": None, "TR_SPIKE_COUNT": None, "TR_SPIKES": None,   # no graph in this profile
+            "TR_LOT_NO": record.get(f"lot_no_{st['stage']}") or record.get("lot_no_both") or None,
         }
         for ch in (1, 2):
             for d, key in (("FWD", "forward"), ("RET", "return")):
@@ -505,9 +513,11 @@ def _migrate_results(cur):
                 "WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s", (DATABASE, RESULTS_TABLE))
     existing = {r[0].upper() for r in cur.fetchall()}
     previous = "TR_DETAIL"
-    for column, sql in SPIKE_COLUMNS.items():
+    for column, sql in {**SPIKE_COLUMNS, **LOT_NO_COLUMNS}.items():
         if column not in existing:
             cur.execute(f"ALTER TABLE {RESULTS_TABLE} ADD COLUMN {column} {sql} AFTER {previous}")
+            if column in LOT_NO_COLUMNS:
+                cur.execute(f"ALTER TABLE {RESULTS_TABLE} ADD KEY idx_tr_lot_no ({column})")
         previous = column
     if "TR_GRAPH" in existing:
         cur.execute(f"INSERT IGNORE INTO {GRAPHS_TABLE} (TG_RESULT_ID, TG_PART_UID, TG_STAGE, TG_GRAPH) "
@@ -639,8 +649,8 @@ def list_test_results(date_from=None, date_to=None, model="", text="", lot_resul
         where.append("TR_MODEL LIKE %s")
         args.append(f"%{model}%")
     if text:
-        where.append("(TR_LABEL LIKE %s OR TR_LOT_VALUE LIKE %s)")
-        args += [f"%{text}%", f"%{text}%"]
+        where.append("(TR_LABEL LIKE %s OR TR_LOT_VALUE LIKE %s OR TR_LOT_NO LIKE %s)")
+        args += [f"%{text}%", f"%{text}%", f"%{text}%"]
     if lot_result in PART_RESULTS:
         where.append("TR_LOT_RESULT = %s")
         args.append(lot_result)
