@@ -107,6 +107,11 @@ CHAPTERS = [
         ("Auto zero", "Before each test's first stroke the load now becomes zero for that test (result "
                       "loadcell and NI graph; never the LVDT). Over 1 kgf it is not zeroed and the log says so."),
     ]),
+    ("h", "Machine"),
+    ("kv", [
+        ("Machine ID", "Printed as MC ID on the lot label and as @machineID@ on the part label."),
+        ("Vendor Code", "@vendorCode@ on the part and lot labels. Blank = the scanned label's V field."),
+    ]),
     ("warn", "Calibrate all four NI rows (ZERO, then CAL with a known weight) and Save before "
              "trusting the graph. Check with a second weight: it should read within a few grams."),
 ]),
@@ -278,6 +283,9 @@ CHAPTERS = [
     ("kv", [
         ("Box full", "\"Lot quantity reached!\" - press OK to print the lot label on LOTPRINTER "
                      "(Escape closes it without a label)."),
+        ("Lot label fields", "Part number, model, ALC code, lot quantity and count, the Machine ID "
+                             "(MC ID) and the Vendor Code from COM Setting (blank: the scanned "
+                             "label's V field)."),
         ("Print lot label", "The check box on the Lot card turns the lot label off or on (sign-in needed)."),
         ("SCAN ON / OFF", "The check box on the Scan Result card: OFF = RUN starts a part without labels (sign-in needed)."),
         ("Box not full", "Changing the model, leaving the Test Console or closing the program asks "
@@ -311,6 +319,18 @@ CHAPTERS = [
         ("{VERDICT}", "OK."),
         ("{DATE} {TIME} {DATETIME}", "2026-11-12 / 14:05:09 / both."),
         ("{YYYYMMDD} {HHMMSS}", "20261112 / 140509."),
+    ]),
+    ("p", "The same @names@ as the lot label work on the part label too:"),
+    ("tbl", ["Placeholder", "Printed as"], [
+        ("@partNumber@ @modelName@ @alcCode@", "The model's part number, name and ALC code."),
+        ("@vendorCode@", "The Vendor Code on COM Setting (Machine card); left blank there, the "
+                         "scanned label's V field."),
+        ("@lotNo@ @traceabilityCode@", "The label serial: 7 digits, +1 for every part label printed "
+                                       "(e.g. 0000042)."),
+        ("@station1@ @station2@", "Final load of the SELECT / SHIFT cable, 2 decimals."),
+        ("@machineID@ @machineID_NoAlphabet@", "The Machine ID on COM Setting; the second without "
+                                               "its leading letters (M2 -> 2)."),
+        ("@ddMMyy@ @YYMMDD@ @HH:mm:ss@", "121126 / 261112 / 14:05:09."),
     ]),
     ("note", "A model saved without a PRN Template prints nothing; the status line says so."),
 ]),
