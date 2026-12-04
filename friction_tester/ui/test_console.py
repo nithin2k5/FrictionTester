@@ -34,6 +34,7 @@ from .theme import light as theme      # light industrial theme
 from ..console_log import channel
 from .plot import LoadStrokePlot
 from ..config import save_settings
+from .. import clock_check
 from ..plc.modbus_map import ModbusMapping, ModbusPlcBackend, make_mapping
 from ..plc.part_flow import SharedCycleFlow, panel_assignments
 from ..plc.shared_cycle import STEP_NAMES, CycleTracker, SharedCycleMonitor, read_snapshot
@@ -774,6 +775,7 @@ class TestConsolePage(tk.Frame):
         self._log_buttons(self)
         self.after(200, self._poll)
         self.after(30000, self._watch_day)
+        self.after(800, lambda: self._alive and self._check_date())
         self._load_model_list()
         if self.kd:
             self._start_kd()
@@ -1273,6 +1275,7 @@ class TestConsolePage(tk.Frame):
         the confirmed save). Labels only for an OK part - if either cable fails, none.
         AT: one label per cable (SELECT, then SHIFT); MT: one label for both cables."""
         self._finish_scans(record)
+        self._note_part_date()
         self._ng_part_done(record)
         if record.get("type") == "AT":
             if record.get("verdict") == "OK":
@@ -1409,6 +1412,7 @@ class TestConsolePage(tk.Frame):
     def record_part(self, record):
         """One confirmed part: production counters once, and one row in the Saved-to folder."""
         self._finish_scans(record)
+        self._note_part_date()
         self._ng_part_done(record)
         self._print_label(record)
         self._count_part(record)
@@ -2750,6 +2754,10 @@ class TestConsolePage(tk.Frame):
                     e.delete(0, "end")
             return
         if self.pc:
+            why = self._date_problem() if self._flow == "idle" else None
+            if why:
+                self._date_popup(why)
+                return
             if self._flow == "idle" and self.store.pending():
                 self.store.retry()
                 self._set_status(f"RUN blocked: {len(self.store.pending())} finished part(s) not saved yet - "
@@ -2957,6 +2965,12 @@ class TestConsolePage(tk.Frame):
                                      f"Scanned: {label}\n{exc}"), parent=self)
             self.scan_entries[key].delete(0, "end")
             self._set_status(f"Label rejected: {exc}", theme.FAIL, hold=6)
+            return
+        why = self._date_problem(parsed["trace"])
+        if why:
+            self._log_scan(key, label, parsed["trace"], f"rejected: PC date wrong - {why}")
+            self.scan_entries[key].delete(0, "end")
+            self._date_popup(why)
             return
         if self._flow == "scan_both" and parsed["trace"] in self._scanned.values():
             self._log_scan(key, label, parsed["trace"], "rejected: the other cable's label")
@@ -3255,6 +3269,8 @@ class TestConsolePage(tk.Frame):
     def _roll_day(self):
         """Start the day counts again when the date has changed. True when it rolled."""
         today = datetime.date.today().isoformat()
+        if self.counters.get("date") and today < str(self.counters["date"]):
+            return False                  # the PC date went back: keep the counts (see _date_problem)
         if self.counters.get("date") != today:
             self.counters.update(date=today, ok_day=0, ng_day=0)
             return True
@@ -3268,7 +3284,103 @@ class TestConsolePage(tk.Frame):
         if self._roll_day():
             self._show_counters()
             self._save_counters()
+        self._check_date()
         self.after(30000, self._watch_day)
+
+    # ------------------------------------------------------------ PC date check
+    def _date_problem(self, trace=None):
+        """Why the PC's date cannot be today's real date (clock_check.py), or None."""
+        t = self.settings["test"]
+        if not t.get("date_check", True):
+            return None
+        latest = clock_check.later(t.get("latest_date", ""), self.counters.get("date", ""))
+        return clock_check.problem(datetime.date.today(), trace, latest)
+
+    def _check_date(self):
+        """Console open and every 30 s: pop up once per problem while the PC date is wrong."""
+        why = self._date_problem()
+        if why and why != getattr(self, "_date_warned", None):
+            self._date_warned = why
+            self._date_popup(why)
+        elif not why:
+            self._date_warned = None
+
+    def _note_part_date(self):
+        """A part was saved today: remember the latest date seen (the check's reference)."""
+        t = self.settings["test"]
+        latest = clock_check.later(t.get("latest_date", ""), datetime.date.today().isoformat())
+        if latest != t.get("latest_date"):
+            t["latest_date"] = latest
+            try:
+                save_settings(self.settings)
+            except Exception:
+                pass
+
+    def _date_popup(self, why):
+        """The PC date is wrong: say so (English, Tamil, Hindi); the test does not start.
+        DATE & TIME SETTINGS opens the Windows page to correct it."""
+        self._set_status(f"PC date is wrong - no test: {why}", theme.FAIL, 15)
+        top = tk.Toplevel(self)
+        top.title("PC date is wrong")
+        band = theme.FAIL
+        top.configure(bg=band, padx=8, pady=8)
+        top.resizable(False, False)
+        top.transient(self.winfo_toplevel())
+        indic = messagebox._indic_font(top)
+        head = tk.Frame(top, bg=band)
+        head.pack(fill="x")
+        for text, font in (("PC DATE IS NOT TODAY'S DATE", _font(24, True)),
+                           ("கணினி தேதி இன்றைய தேதி அல்ல", (indic, 19, "bold")),
+                           ("कंप्यूटर की तारीख आज की तारीख नहीं है", (indic, 19, "bold"))):
+            tk.Label(head, text=text, bg=band, fg="white", font=font).pack(padx=30)
+        body = tk.Frame(top, bg=theme.PANEL)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text=why, bg=theme.PANEL, fg=T.L_TEXT, font=_font(15, True), justify="center",
+                 wraplength=720).pack(padx=30, pady=(16, 8))
+        for text, font in (("Correct the date in Windows, then scan the label again. The test is not started.",
+                            _font(15, True)),
+                           ("Windows-இல் தேதியைச் சரிசெய்து, லேபிளை மீண்டும் ஸ்கேன் செய்யவும். சோதனை தொடங்கப்படவில்லை.",
+                            (indic, 14, "bold")),
+                           ("Windows में तारीख ठीक करें, फिर लेबल दोबारा स्कैन करें। टेस्ट शुरू नहीं हुआ।",
+                            (indic, 14, "bold"))):
+            tk.Label(body, text=text, bg=theme.PANEL, fg=T.L_TEXT, font=font, justify="center",
+                     wraplength=720).pack(padx=30, pady=2)
+
+        def close(_e=None):
+            try:
+                top.grab_release()
+            except tk.TclError:
+                pass
+            top.destroy()
+
+        def open_settings():
+            try:
+                os.startfile("ms-settings:dateandtime")
+            except Exception as exc:
+                self._set_status(f"Could not open the Windows date settings: {exc}", theme.FAIL, 8)
+            close()
+
+        row = tk.Frame(body, bg=theme.PANEL)
+        row.pack(pady=(16, 20))
+        tk.Button(row, text="DATE & TIME SETTINGS", command=open_settings, bg=T.L_PRIMARY, fg="white",
+                  activebackground=T.L_PRIMARY, activeforeground="white", bd=0, padx=24, pady=12,
+                  font=_font(16, True), cursor="hand2").pack(side="left", padx=8)
+        ok = tk.Button(row, text="OK", command=close, bg=T.L_NEUTRAL_BTN, fg="white",
+                       activebackground=T.L_NEUTRAL_BTN, activeforeground="white", bd=0, padx=40, pady=12,
+                       font=_font(16, True), cursor="hand2")
+        ok.pack(side="left", padx=8)
+        top.bind("<Return>", close)
+        top.protocol("WM_DELETE_WINDOW", close)
+        top.update_idletasks()
+        root = self.winfo_toplevel()
+        x = root.winfo_rootx() + (root.winfo_width() - top.winfo_reqwidth()) // 2
+        y = root.winfo_rooty() + (root.winfo_height() - top.winfo_reqheight()) // 3
+        top.geometry(f"+{max(0, x)}+{max(0, y)}")
+        try:
+            top.grab_set()
+        except tk.TclError:
+            top.after(50, lambda: top.winfo_exists() and top.grab_set())
+        ok.focus_set()
 
     def _show_counters(self):
         c = self.counters

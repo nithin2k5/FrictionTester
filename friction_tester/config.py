@@ -117,6 +117,10 @@ DEFAULT_SETTINGS = {
         "vendor_code": "",
         "ng_box_pending": False,   # an NG part not yet put in the NG box (P0001A): next test blocked
         "label_serial": 0,         # last @lotNo@ / @traceabilityCode@ printed (5 digits, +1 per part label)
+        # PC date check (clock_check.py): no test while the PC date is behind a scanned label's
+        # date or the latest day a part was saved on (latest_date, kept by the app).
+        "date_check": True,
+        "latest_date": "",
         "model_info": {},          # customer / ALC code of the loaded model, for the label fields
         # How the Test Console talks to the PLC.
         #   "kd":           client's updated reference "plc kd.pdf" (NLF, X axis):

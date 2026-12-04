@@ -390,6 +390,10 @@ CHAPTERS = [
         ("Wrong label", "The label is not the loaded model's - check the cable / the model."),
         ("Label already tested", "This traceability code was tested before - use a new cable."),
         ("the traceability check needs the database", "Check MySQL is running, then scan again."),
+        ("PC DATE IS NOT TODAY'S DATE", "The Windows date is behind: the scanned label was made on a "
+                                        "later day, or a part was already tested on a later day. No test "
+                                        "starts. Press DATE & TIME SETTINGS, correct the date (Set time "
+                                        "automatically), then scan again."),
     ]),
 ]),
 ]

@@ -150,6 +150,7 @@ def _console(monkeypatch, scanned=None):
     monkeypatch.setattr(db, "finish_trace", lambda t, uid, res: taken.__setitem__(t, res))
     monkeypatch.setattr(db, "release_trace", lambda t: taken.pop(t, None))
     monkeypatch.setattr(tc.threading, "Thread", _SyncThread)
+    monkeypatch.setattr(tc, "save_settings", lambda settings: None)      # never the real settings.json
     monkeypatch.setattr(tc.messagebox, "showerror", lambda title, text, parent=None: errors.append(title))
     monkeypatch.setattr(tc.messagebox, "showwarning", lambda title, text, parent=None: errors.append((title, text)))
 
@@ -158,7 +159,7 @@ def _console(monkeypatch, scanned=None):
                      "_finish_scans", "_release_scans", "_skip_scan", "_pc_part_done",
                      "_outline_scan_box", "_scan_box_expected", "_shift_scan_blocker", "_scans_dropped", "_wrong_part",
                      "_not_ready_popup", "_not_ready_reason", "_console_not_ready", "_ng_part_done",
-                     "NG_BOX_TEXT"):
+                     "NG_BOX_TEXT", "_date_problem", "_note_part_date"):
             locals()[name] = getattr(tc.TestConsolePage, name)
 
         def __init__(self):
@@ -190,6 +191,9 @@ def _console(monkeypatch, scanned=None):
 
         def _append_result_row(self, record):
             pass
+
+        def _date_popup(self, why):
+            errors.append(("PC date", why))
 
         def scan(self, key, text):
             self.scan_entries[key].text = text
@@ -350,3 +354,24 @@ def test_label_blank_without_serial_or_vendor():
     from friction_tester import label_printer
     f = label_printer.fields({"verdict": "OK"})
     assert f["@lotNo@"] == "" and f["@vendorCode@"] == "" and f["@station1@"] == ""
+
+
+def test_console_refuses_a_label_made_after_the_pc_date(monkeypatch):
+    """PC clock set back a day: a label made "tomorrow" is refused with the PC-date pop-up."""
+    import datetime
+    page, taken, errors = _console(monkeypatch)
+    tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).strftime("%y%m%d")
+    page.scan("select", lbl(f"{tomorrow}I1G1A0000001"))
+    assert errors and errors[-1][0] == "PC date" and "PC date is behind" in errors[-1][1]
+    assert not page.ctl.sent and not taken and page.scan_entries["select"].get() == ""
+
+    page, taken, errors = _console(monkeypatch)
+    page.settings["test"]["latest_date"] = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+    page.scan("select", lbl("261023I1G1A0000002"))
+    assert errors[-1][0] == "PC date" and "has gone back" in errors[-1][1] and not page.ctl.sent
+
+    page, taken, errors = _console(monkeypatch)
+    page.settings["test"]["date_check"] = False                      # switched off: not checked
+    page.settings["test"]["latest_date"] = "2099-01-01"
+    page.scan("select", lbl("261023I1G1A0000003"))
+    assert not [e for e in errors if e and e[0] == "PC date"]
