@@ -966,6 +966,66 @@ class TestConsolePage(tk.Frame):
         self._homing_popup = top
         self._set_status("Going to origin - the console is locked until homing is complete", theme.BUSY, 0)
 
+    def _show_remove_cables_popup(self, axes):
+        """Before the automatic home on open: the operator must take the cables out of the
+        fixture and press OK - only then do the axes move to origin. Modal: nothing else can
+        be pressed, and the window cannot be closed without OK."""
+        old = getattr(self, "_cables_popup", None)
+        if old is not None and old.winfo_exists():
+            old.destroy()
+        top = tk.Toplevel(self)
+        top.title("Remove the cables")
+        band = "#e08e00"
+        top.configure(bg=band, padx=8, pady=8)
+        top.resizable(False, False)
+        top.transient(self.winfo_toplevel())
+        top.protocol("WM_DELETE_WINDOW", lambda: None)        # only OK closes it
+        indic = messagebox._indic_font(top)
+        head = tk.Frame(top, bg=band)
+        head.pack(fill="x")
+        for text, font in (("REMOVE THE CABLES", _font(24, True)),
+                           ("கேபிள்களை அகற்றவும்", (indic, 19, "bold")),
+                           ("केबल हटाएँ", (indic, 19, "bold"))):
+            tk.Label(head, text=text, bg=band, fg="white", font=font).pack(padx=30)
+        body = tk.Frame(top, bg=theme.PANEL)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text=f"{' and '.join(axes)} will go to origin", bg=theme.PANEL, fg=T.L_TEXT,
+                 font=_font(18, True)).pack(padx=30, pady=(16, 6))
+        for text, font in (("Take both cables out of the fixture, then press OK.", _font(16, True)),
+                           ("இரண்டு கேபிள்களையும் பொருத்தியிலிருந்து எடுத்துவிட்டு, OK அழுத்தவும்.",
+                            (indic, 15, "bold")),
+                           ("दोनों केबल फिक्स्चर से निकालें, फिर OK दबाएँ।", (indic, 15, "bold"))):
+            tk.Label(body, text=text, bg=theme.PANEL, fg=T.L_TEXT, font=font, justify="center",
+                     wraplength=720).pack(padx=30, pady=2)
+
+        def ok(_e=None):
+            try:
+                top.grab_release()
+            except tk.TclError:
+                pass
+            top.destroy()
+            self._cables_popup = None
+            if self.ctl is not None:
+                self.ctl.submit("open_home_ok")
+                self._set_status("Cables removed - going to origin", theme.BUSY, 0)
+
+        btn = tk.Button(body, text="OK", command=ok, bg=theme.PASS, fg="white", activebackground=theme.PASS,
+                        activeforeground="white", bd=0, padx=60, pady=12, font=_font(20, True), cursor="hand2")
+        btn.pack(pady=(16, 20))
+        top.bind("<Return>", ok)
+        top.update_idletasks()
+        root = self.winfo_toplevel()
+        x = root.winfo_rootx() + (root.winfo_width() - top.winfo_reqwidth()) // 2
+        y = root.winfo_rooty() + (root.winfo_height() - top.winfo_reqheight()) // 3
+        top.geometry(f"+{max(0, x)}+{max(0, y)}")
+        try:
+            top.grab_set()
+        except tk.TclError:
+            top.after(50, lambda: top.winfo_exists() and top.grab_set())
+        btn.focus_set()
+        self._cables_popup = top
+        self._set_status("Remove the cables and press OK - the axes then go to origin", theme.BUSY, 0)
+
     def _close_homing_popup(self, ok=None, messages=()):
         """Close the homing popup; ok False = say why homing did not complete."""
         top, self._homing_popup = getattr(self, "_homing_popup", None), None
@@ -1027,7 +1087,9 @@ class TestConsolePage(tk.Frame):
                 if ev[1]:
                     self._set_status(f"Not ready for labels: {ev[1]}", theme.FAIL, 10)
             elif kind == "open_home":
-                if ev[1] == "start":
+                if ev[1] == "confirm":
+                    self._show_remove_cables_popup(ev[2])
+                elif ev[1] == "start":
                     self._show_homing_popup(ev[2], power=len(ev) > 3 and ev[3] == "power")
                 else:
                     self._close_homing_popup(ev[2], ev[3])

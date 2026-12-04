@@ -608,6 +608,40 @@ def test_home_on_open_homes_both_axes_once():
     assert len(homing) == 2 and homing[1][:3] == ("open_home", "end", True)
 
 
+def test_home_on_open_waits_for_the_cables_removed_ok():
+    """confirm_home_on_open: nothing moves until the operator presses OK on "remove the cables";
+    RUN and the label scan are refused meanwhile. OK then homes both axes with the popup."""
+    r = Rig(cfg={"home_on_open": True, "confirm_home_on_open": True})
+    r.run(1.0)
+    assert not r.ctl.manual and r.sim.starts["shift"]["home"] == 0 and r.sim.starts["select"]["home"] == 0
+    confirm = [e for e in r.events if e[0] == "open_home"]
+    assert len(confirm) == 1 and confirm[0][:2] == ("open_home", "confirm")
+    assert sorted(confirm[0][2]) == ["SELECT", "SHIFT"]
+    assert "Remove the cables" in r.ctl.run_blocker({"model": "M", "type": "AT"})
+    assert "Remove the cables" in r.ctl._arm_blocker()
+    r.ctl.submit("open_home_ok")
+    r.step()
+    assert set(r.ctl.manual) == {"shift", "select"} and not r.ctl.open_home_confirm
+    r.until(lambda: not r.ctl.manual)
+    homing = [e[:3] for e in r.events if e[0] == "open_home"]
+    assert homing[1][:2] == ("open_home", "start") and homing[-1] == ("open_home", "end", True)
+    assert r.sim.starts["shift"]["home"] == 1 and r.sim.starts["select"]["home"] == 1
+
+
+def test_cables_popup_cancelled_by_stop_and_rechecked_on_ok():
+    s = Rig(cfg={"home_on_open": True, "confirm_home_on_open": True})
+    s.ctl.submit("stop")
+    s.step()
+    assert not s.ctl.open_home_confirm
+    s.ctl.submit("open_home_ok")                        # a late OK after STOP moves nothing
+    s.run(0.5)
+    assert not s.ctl.manual and s.sim.starts["shift"]["home"] == 0
+
+    r = Rig(cfg={"home_on_open": True, "confirm_home_on_open": True, "open_home_only_away": True})
+    assert not r.ctl.open_home_confirm                  # reopened, both at origin: no popup at all
+    assert not [e for e in r.events if e[0] == "open_home"]
+
+
 def test_reopened_console_does_not_home_axes_already_at_origin():
     """Back on the Test Console from another page: no home when both axes are at origin, only
     the away axis otherwise. The app's first open still homes both."""

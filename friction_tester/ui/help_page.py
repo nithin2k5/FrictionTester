@@ -71,8 +71,9 @@ CHAPTERS = [
         "The app connects every device that has a saved COM port. Anything not connected is "
         "listed at the bottom of the Test Console as \"Not connected: …\".",
         "If something is missing, open COM Setting, fix the connection and press Save.",
-        "Open the Test Console. Both axes go to origin by themselves once the PLC link is up "
-        "and the M-area reads are verified.",
+        "Open the Test Console. Once the PLC link is up a \"REMOVE THE CABLES\" pop-up appears: "
+        "take both cables out of the fixture and press OK - only then do the axes go to origin. "
+        "Nothing else can be pressed until OK.",
     ]),
     ("note", "Close the app before editing settings.json by hand - the running app writes it "
              "and would overwrite the edit."),

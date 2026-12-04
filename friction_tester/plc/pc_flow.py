@@ -532,6 +532,11 @@ class PcController:
         # The Test Console was reopened from another page (not the app's first open): the
         # automatic home skips the axes already at origin
         self.open_home_only_away = bool(cfg.get("open_home_only_away", False))
+        # Before that home the operator must confirm the cables are removed: the axes wait
+        # ("open_home", "confirm", [axes]) until the UI sends ("open_home_ok",).
+        # open_home_confirm = the axes waiting for that OK (empty = none).
+        self.confirm_home_on_open = bool(cfg.get("confirm_home_on_open", False))
+        self.open_home_confirm = []
         # After the PLC link drops and returns (power cut): home the axes that are not at origin.
         # recover_home = the time the link came back while that check is still due (None = not due).
         self.home_on_reconnect = bool(cfg.get("home_on_reconnect", False))
@@ -939,6 +944,8 @@ class PcController:
             self._cmd_arm(cmd[1])
         elif kind == "skip_scan":
             self._cmd_skip_scan(bool(cmd[1]))
+        elif kind == "open_home_ok":
+            self._open_home_confirmed(now)
         elif kind == "stop":
             self._cmd_stop(now)
         elif kind in ("home", "alarm_reset"):
@@ -1103,6 +1110,34 @@ class PcController:
                 self.log.log("HOME", "Test Console reopened - both axes at origin, not homed again")
                 self._msg("Both axes at origin - no home needed", "pass")
                 return
+        if self.confirm_home_on_open:
+            self.open_home_confirm = axes
+            self.log.log("HOME", "home on open waits for the operator: remove the cables, OK",
+                         axes=",".join(axes))
+            self._emit("open_home", "confirm", [pp.AXIS_NAME[a] for a in pp.AXES if a in axes])
+            return
+        self._start_open_home(axes, now)
+
+    def _open_home_confirmed(self, now):
+        """The operator pressed OK on "remove the cables": home the axes that waited for it.
+        The PLC is checked again first - the state may have changed while the popup was up."""
+        axes, self.open_home_confirm = self.open_home_confirm, []
+        if not axes:
+            return
+        why = None
+        if not self.connected:
+            why = "PLC not connected"
+        elif self.stale:
+            why = "PC request bits are ON in the PLC - press STOP, then ORIGIN"
+        elif self.link.write_blocker():
+            why = self.link.write_blocker()
+        if why:
+            self._msg(f"Automatic home on open skipped: {why}", "fail")
+            return
+        self.log.log("HOME", "operator confirmed the cables are removed")
+        self._start_open_home(axes, now)
+
+    def _start_open_home(self, axes, now):
         self.log.log("HOME", "automatic home on open", axes=",".join(axes))
         for axis in axes:
             self._cmd_manual("home", axis, now)
@@ -1123,7 +1158,7 @@ class PcController:
             self.recover_home = now                   # the link is back from here
             self.log.log("HOME", "PLC link back - checking origin")
         why = None
-        if self.busy() or self.open_homing:
+        if self.busy() or self.open_homing or self.open_home_confirm:
             why = "an operation from before the power loss is still active - press STOP"
         elif self.fault:
             why = f"fault latched ({self.fault}) - inspect the machine and press STOP"
@@ -1166,6 +1201,9 @@ class PcController:
             self._emit("open_home", "end", all(ok for ok, _m in done), [m for _ok, m in done])
 
     def _cmd_stop(self, now):
+        if self.open_home_confirm:
+            self.open_home_confirm = []
+            self._msg("Automatic home on open cancelled by STOP - press ORIGIN to home", "busy")
         if self.open_homing:
             for axis in list(self.open_homing):
                 self._open_home_finished(axis, False, f"{pp.AXIS_NAME[axis]} home cancelled by STOP")
@@ -1230,6 +1268,8 @@ class PcController:
     def run_blocker(self, info):
         if self.fault:
             return f"Fault latched: {self.fault} - inspect the machine, then press STOP to acknowledge"
+        if self.open_home_confirm:
+            return "Remove the cables and press OK on the pop-up - the axes then go to origin"
         if not info.get("model"):
             return "RUN: load a model first (Model Change)"
         if info.get("type") not in ("MT", "AT"):
@@ -1271,6 +1311,8 @@ class PcController:
             return f"Fault latched: {self.fault} - inspect the machine, then press STOP to acknowledge"
         if not self.connected:
             return "PLC not connected"
+        if self.open_home_confirm:
+            return "Remove the cables and press OK on the pop-up - the axes then go to origin"
         if self.open_homing or self.manual or self.pending_run is not None:
             return "Waiting for the axes / operation to finish - the label scan starts after it"
         return self.run_blocker(self.arm_info)

@@ -216,6 +216,7 @@ DEFAULT_SETTINGS = {
             "home_before_test": "if_not_referenced",   # "never" | "if_not_referenced" | "always"
             "result_hold_s": 2.0,                 # s after SHIFT before the part is logged and the console reset
             "home_on_open": True,                 # home both axes once when the Test Console connects
+            "confirm_home_on_open": True,         # ... only after the operator confirms the cables are removed (OK)
             "home_on_reconnect": True,            # PLC back after a power / link loss: home axes not at origin
             "servo_off_on_close": True,           # closing turns servo OFF so the axes move by hand
             # Status names (pc_profile.STATUS) that must be ON before a cable routine, e.g.
