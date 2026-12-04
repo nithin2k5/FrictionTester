@@ -1220,8 +1220,9 @@ class TestConsolePage(tk.Frame):
                                        "part_number": record.get("part_number", ""),
                                        f"label_{cable}": record.get(f"label_{cable}", ""),
                                        f"trace_{cable}": record.get(f"trace_{cable}", ""),
-                                       "stages": [s for s in record.get("stages") or []
-                                                  if s.get("stage") == cable]},
+                                       # both cables' stages: @station1@ and @station2@ on
+                                       # each label; @stationNo@ / @stationLoad@ are its own
+                                       "stages": list(record.get("stages") or [])},
                                       what=f"Part OK ({cable.upper()} label)")
         else:
             self._print_label(dict(record, cable="BOTH"))

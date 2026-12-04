@@ -325,6 +325,16 @@ def test_label_at_names_match_in_any_case():
     assert label_printer.render(b"@Station1@|@STATION2@|@LotNo@", f) == b"1.50|2.25|00007"
 
 
+def test_label_own_station_per_at_label():
+    from friction_tester import label_printer
+    stages = [{"stage": "select", "result": {"val": 0.41}}, {"stage": "shift", "result": {"val": 0.38}}]
+    tpl = b"Station @StationNo@ @StationLoad@|@Station1@|@Station2@|@StationName@"
+    out = [label_printer.render(tpl, label_printer.fields({"cable": c, "stages": stages}))
+           for c in ("SELECT", "SHIFT", "BOTH")]
+    assert out == [b"Station 1 0.41|0.41|0.38|SELECT", b"Station 2 0.38|0.41|0.38|SHIFT",
+                   b"Station  |0.41|0.38|"]
+
+
 def test_label_station_values_from_plc_finals():
     from friction_tester import label_printer
     rec = {"stages": [{"stage": "both", "finals": {"1": 120, "2": 250}}]}

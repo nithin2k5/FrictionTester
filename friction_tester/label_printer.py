@@ -15,6 +15,9 @@ and the same @style@ names as the lot label (lot_label.py):
     @partNumber@ @modelName@ @alcCode@ @vendorCode@ @machineID@ @machineID_NoAlphabet@
     @lotNo@ / @traceabilityCode@  5-digit label serial (test.label_serial, +1 per label)
     @station1@ / @station2@       final load of the SELECT / SHIFT cable, 2 decimals
+    @stationNo@ / @stationLoad@   this label's cable: 1 + SELECT load, 2 + SHIFT load (AT);
+                                  blank on an MT part's one label
+    @stationName@                 this label's cable as SELECT / SHIFT (AT); blank on MT
     @ddMMyy@ @YYMMDD@ @HH:mm:ss@
 """
 
@@ -85,6 +88,8 @@ def fields(record, model_row=None, extra=None):
     serial = f"{int(extra['serial']):05d}" if str(extra.get("serial", "")).strip() else ""
     loads = station_values(record, extra.get("shared"))
     load = lambda c: "" if loads.get(c) is None else f"{loads[c]:.2f}"
+    own = s(record.get("cable")).lower()
+    own = own if own in CABLES else ""     # the cable this label is for (AT), else none
     label = values["LABEL"]
     if not label:
         label = s(record.get("label_select") or record.get("label_shift"))
@@ -95,6 +100,8 @@ def fields(record, model_row=None, extra=None):
         "@lotNo@": serial, "@traceabilityCode@": serial,
         "@ddMMyy@": f"{now:%d%m%y}", "@YYMMDD@": f"{now:%y%m%d}", "@HH:mm:ss@": f"{now:%H:%M:%S}",
         "@station1@": load("select"), "@station2@": load("shift"),
+        "@stationNo@": own and str(CABLES.index(own) + 1), "@stationLoad@": own and load(own),
+        "@stationName@": own.upper(),
         "@machineID@": machine, "@machineID_NoAlphabet@": machine.lstrip(
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"),
     })

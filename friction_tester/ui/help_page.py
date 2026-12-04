@@ -327,7 +327,13 @@ CHAPTERS = [
                          "scanned label's V field."),
         ("@lotNo@ @traceabilityCode@", "The label serial: 5 digits, +1 for every part label printed "
                                        "(e.g. 00042; after 99999 it starts again at 00001)."),
-        ("@station1@ @station2@", "Final load of the SELECT / SHIFT cable, 2 decimals."),
+        ("@station1@ @station2@", "Final load of the SELECT / SHIFT cable, 2 decimals (on both "
+                                  "AT labels)."),
+        ("@stationNo@ @stationLoad@", "This label's own cable - AT: SELECT label 1 and its load, "
+                                      "SHIFT label 2 and its load. Blank on an MT label. In the "
+                                      "template: Station @stationNo@ / @stationLoad@."),
+        ("@stationName@", "This label's own cable by name: SELECT or SHIFT (AT). Blank on an MT "
+                          "label. In the template: @stationName@ / @stationLoad@."),
         ("@machineID@ @machineID_NoAlphabet@", "The Machine ID on COM Setting; the second without "
                                                "its leading letters (M2 -> 2)."),
         ("@ddMMyy@ @YYMMDD@ @HH:mm:ss@", "121126 / 261112 / 14:05:09."),
