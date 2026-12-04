@@ -61,6 +61,15 @@ CSV_HEADINGS.update({c: f"PUSH {i}" for i, c in enumerate(PUSH_COLS, 1)})
 CSV_HEADINGS.update({c: c.replace("TR_", "").replace("_", " ") for c in CH2_COLS if c != "TR_CH2_FINAL"})
 
 
+def _shown(r, col):
+    """A row's value as the Report shows it: the Label of an NG part is "-" on both its
+    SELECT and SHIFT rows (TR_LOT_RESULT is the whole part's result, on each row).
+    The scanned label stays in the database and in TBL_SCANS."""
+    if col == "TR_LABEL" and (r.get("TR_LOT_RESULT") or "").upper() == "NG":
+        return "-"
+    return r.get(col)
+
+
 def _fmt(v):
     if v is None or v == "":
         return "—"
@@ -464,8 +473,8 @@ class ReportPage(tk.Frame):
         for i, r in enumerate(self.rows):
             verdict = r.get("TR_STAGE_RESULT")              # the cable's own result colours its row
             tags = (("odd",) if i % 2 else ()) + ((verdict,) if verdict in VERDICT_COLOR else ())
-            values = [r[c].strftime("%Y-%m-%d %H:%M") if isinstance(r.get(c), datetime.datetime) else _fmt(r.get(c))
-                      for c, *_ in LIST_COLS]                 # the list shows minutes; the panel the seconds
+            values = [r[c].strftime("%Y-%m-%d %H:%M") if isinstance(r.get(c), datetime.datetime)
+                      else _fmt(_shown(r, c)) for c, *_ in LIST_COLS]                 # the list shows minutes; the panel the seconds
             iid = self.tree.insert("", "end", values=values, tags=tags)
             self._iid_rows[iid] = r
         if self.rows:
@@ -518,7 +527,7 @@ class ReportPage(tk.Frame):
         verdict = r.get("TR_STAGE_RESULT") or r.get("TR_LOT_RESULT") or ""
         self.badge.config(text=verdict or "—", bg=VERDICT_COLOR.get(verdict, T.L_TEXT_3))
         for key, lbl in self.info.items():
-            v = r.get(key)
+            v = _shown(r, key)
             lbl.config(text=_fmt(v), fg=VERDICT_COLOR.get(v, T.L_TEXT) if key == "TR_LOT_RESULT" else T.L_TEXT)
         for key, lbl in self.cells.items():
             lbl.config(text=_fmt(r.get(key)), fg=T.L_TEXT)
@@ -532,7 +541,7 @@ class ReportPage(tk.Frame):
         self.lbl_limits.config(text="Limits …")
         self.lbl_positions.config(text="")
         self._set_problems([], None)
-        self._graph_title = (f"{r.get('TR_STAGE')} · {r.get('TR_MODEL')} · {r.get('TR_LABEL') or '—'} · "
+        self._graph_title = (f"{r.get('TR_STAGE')} · {r.get('TR_MODEL')} · {_shown(r, 'TR_LABEL') or '—'} · "
                              f"{_fmt(r.get('TR_DATETIME'))} · {verdict or '—'}")
         self._load_record(r["ID"])
 
@@ -824,7 +833,7 @@ class ReportPage(tk.Frame):
                 w = csv.writer(f)
                 w.writerow([CSV_HEADINGS.get(c, c) for c in cols])
                 for r in self.rows:
-                    w.writerow([_csv_value(r.get(c)) for c in cols])
+                    w.writerow([_csv_value(_shown(r, c)) for c in cols])
         except OSError as exc:
             messagebox.showerror("Export", f"Could not write the file:\n{exc}", parent=self)
             return
