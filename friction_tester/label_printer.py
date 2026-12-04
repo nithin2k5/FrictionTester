@@ -13,7 +13,7 @@ placeholders are replaced if the template contains them (others are left as is):
 and the same @style@ names as the lot label (lot_label.py):
 
     @partNumber@ @modelName@ @alcCode@ @vendorCode@ @machineID@ @machineID_NoAlphabet@
-    @lotNo@ / @traceabilityCode@  7-digit label serial (test.label_serial, +1 per label)
+    @lotNo@ / @traceabilityCode@  5-digit label serial (test.label_serial, +1 per label)
     @station1@ / @station2@       final load of the SELECT / SHIFT cable, 2 decimals
     @ddMMyy@ @YYMMDD@ @HH:mm:ss@
 """
@@ -81,7 +81,7 @@ def fields(record, model_row=None, extra=None):
         "YYYYMMDD": f"{now:%Y%m%d}", "HHMMSS": f"{now:%H%M%S}",
     }
     machine = s(extra.get("machine_id"))
-    serial = f"{int(extra['serial']):07d}" if str(extra.get("serial", "")).strip() else ""
+    serial = f"{int(extra['serial']):05d}" if str(extra.get("serial", "")).strip() else ""
     loads = station_values(record, extra.get("shared"))
     load = lambda c: "" if loads.get(c) is None else f"{loads[c]:.2f}"
     label = values["LABEL"]

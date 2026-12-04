@@ -1376,7 +1376,7 @@ class TestConsolePage(tk.Frame):
             serial = int(t.get("label_serial") or 0) + 1
         except (TypeError, ValueError):
             serial = 1
-        if not 0 < serial < 10_000_000:          # 7 digits: wrap after 9999999
+        if not 0 < serial < 100_000:              # 5 digits: wrap after 99999
             serial = 1
         t["label_serial"] = serial
         try:

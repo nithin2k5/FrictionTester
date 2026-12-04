@@ -325,8 +325,8 @@ CHAPTERS = [
         ("@partNumber@ @modelName@ @alcCode@", "The model's part number, name and ALC code."),
         ("@vendorCode@", "The Vendor Code on COM Setting (Machine card); left blank there, the "
                          "scanned label's V field."),
-        ("@lotNo@ @traceabilityCode@", "The label serial: 7 digits, +1 for every part label printed "
-                                       "(e.g. 0000042)."),
+        ("@lotNo@ @traceabilityCode@", "The label serial: 5 digits, +1 for every part label printed "
+                                       "(e.g. 00042; after 99999 it starts again at 00001)."),
         ("@station1@ @station2@", "Final load of the SELECT / SHIFT cable, 2 decimals."),
         ("@machineID@ @machineID_NoAlphabet@", "The Machine ID on COM Setting; the second without "
                                                "its leading letters (M2 -> 2)."),

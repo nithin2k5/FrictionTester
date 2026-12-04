@@ -314,7 +314,7 @@ def test_label_printer_fills_the_at_placeholders():
                              {"vendor_code": "T01", "machine_id": "M2", "serial": 42})
     out = label_printer.render(b"@partNumber@|@modelName@|@alcCode@|@vendorCode@|@lotNo@|"
                                b"@traceabilityCode@|@station1@|@station2@|@machineID_NoAlphabet@|{ALC_CODE}", f)
-    assert out == b"PN-1|NLF|A1|T01|0000042|0000042|1.23|2.50|2|A1"
+    assert out == b"PN-1|NLF|A1|T01|00042|00042|1.23|2.50|2|A1"
     assert len(f["@YYMMDD@"]) == 6 and len(f["@ddMMyy@"]) == 6 and f["@HH:mm:ss@"].count(":") == 2
 
 
