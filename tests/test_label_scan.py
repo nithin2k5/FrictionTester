@@ -318,6 +318,13 @@ def test_label_printer_fills_the_at_placeholders():
     assert len(f["@YYMMDD@"]) == 6 and len(f["@ddMMyy@"]) == 6 and f["@HH:mm:ss@"].count(":") == 2
 
 
+def test_label_at_names_match_in_any_case():
+    from friction_tester import label_printer
+    rec = {"stages": [{"stage": "select", "result": {"val": 1.5}}, {"stage": "shift", "result": {"val": 2.25}}]}
+    f = label_printer.fields(rec, None, {"serial": 7})
+    assert label_printer.render(b"@Station1@|@STATION2@|@LotNo@", f) == b"1.50|2.25|00007"
+
+
 def test_label_station_values_from_plc_finals():
     from friction_tester import label_printer
     rec = {"stages": [{"stage": "both", "finals": {"1": 120, "2": 250}}]}

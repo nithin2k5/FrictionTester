@@ -21,6 +21,7 @@ and the same @style@ names as the lot label (lot_label.py):
 import ctypes
 import datetime
 import os
+import re
 import sys
 from ctypes import wintypes
 
@@ -101,10 +102,14 @@ def fields(record, model_row=None, extra=None):
 
 
 def render(data, values):
-    """Replace the {KEY} and @key@ placeholders in the template bytes."""
+    """Replace the {KEY} and @key@ placeholders in the template bytes. @key@ names
+    match in any letter case (@Station2@ = @station2@), as label designers type them."""
     for key, value in values.items():
-        token = key if key.startswith("@") else "{" + key + "}"
-        data = data.replace(token.encode("ascii"), value.encode("utf-8"))
+        if key.startswith("@"):
+            data = re.sub(re.escape(key.encode("ascii")), lambda _m, v=value: v.encode("utf-8"),
+                          data, flags=re.IGNORECASE)
+        else:
+            data = data.replace(("{" + key + "}").encode("ascii"), value.encode("utf-8"))
     return data
 
 
