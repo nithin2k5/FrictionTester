@@ -17,7 +17,8 @@ and the same @style@ names as the lot label (lot_label.py):
     @station1@ / @station2@       final load of the SELECT / SHIFT cable, 2 decimals
     @stationNo@ / @stationLoad@   this label's cable: 1 + SELECT load, 2 + SHIFT load (AT);
                                   blank on an MT part's one label
-    @stationName@                 this label's cable as SELECT / SHIFT (AT); blank on MT
+    @stationName@                 this label's station: "Station 1" (SELECT) / "Station 2" (SHIFT)
+                                  (AT); blank on MT
     @ddMMyy@ @YYMMDD@ @HH:mm:ss@
 """
 
@@ -101,7 +102,7 @@ def fields(record, model_row=None, extra=None):
         "@ddMMyy@": f"{now:%d%m%y}", "@YYMMDD@": f"{now:%y%m%d}", "@HH:mm:ss@": f"{now:%H:%M:%S}",
         "@station1@": load("select"), "@station2@": load("shift"),
         "@stationNo@": own and str(CABLES.index(own) + 1), "@stationLoad@": own and load(own),
-        "@stationName@": own.upper(),
+        "@stationName@": own and f"Station {CABLES.index(own) + 1}",
         "@machineID@": machine, "@machineID_NoAlphabet@": machine.lstrip(
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"),
     })

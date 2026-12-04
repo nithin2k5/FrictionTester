@@ -333,8 +333,8 @@ CHAPTERS = [
         ("@stationNo@ @stationLoad@", "This label's own cable - AT: SELECT label 1 and its load, "
                                       "SHIFT label 2 and its load. Blank on an MT label. In the "
                                       "template: Station @stationNo@ / @stationLoad@."),
-        ("@stationName@", "This label's own cable by name: SELECT or SHIFT (AT). Blank on an MT "
-                          "label. In the template: @stationName@ / @stationLoad@."),
+        ("@stationName@", "This label's station: Station 1 (SELECT label) or Station 2 (SHIFT label). "
+                          "Blank on an MT label. In the template: @stationName@ / @stationLoad@."),
         ("@machineID@ @machineID_NoAlphabet@", "The Machine ID on COM Setting; the second without "
                                                "its leading letters (M2 -> 2)."),
         ("@ddMMyy@ @YYMMDD@ @HH:mm:ss@", "121126 / 261112 / 14:05:09."),

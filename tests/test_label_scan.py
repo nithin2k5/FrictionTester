@@ -338,7 +338,7 @@ def test_label_own_station_per_at_label():
     tpl = b"Station @StationNo@ @StationLoad@|@Station1@|@Station2@|@StationName@"
     out = [label_printer.render(tpl, label_printer.fields({"cable": c, "stages": stages}))
            for c in ("SELECT", "SHIFT", "BOTH")]
-    assert out == [b"Station 1 0.41|0.41|0.38|SELECT", b"Station 2 0.38|0.41|0.38|SHIFT",
+    assert out == [b"Station 1 0.41|0.41|0.38|Station 1", b"Station 2 0.38|0.41|0.38|Station 2",
                    b"Station  |0.41|0.38|"]
 
 
