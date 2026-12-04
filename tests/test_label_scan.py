@@ -192,6 +192,9 @@ def _console(monkeypatch, scanned=None):
         def _append_result_row(self, record):
             pass
 
+        def _show_ng_popup(self):
+            pass
+
         def _date_popup(self, why):
             errors.append(("PC date", why))
 

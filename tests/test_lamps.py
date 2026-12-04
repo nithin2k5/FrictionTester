@@ -131,6 +131,14 @@ def test_no_model_popup_on_run_and_on_the_start_button(monkeypatch):
     assert page._model_is_loaded() is True and len(shown) == 2
 
 
+class _Box:
+    def __init__(self, text=""):
+        self.text = text
+
+    def delete(self, *_a):
+        self.text = ""
+
+
 def _button_page(tc, flow="idle", model="M1", skip=False):
     class Page:
         _flow = flow
@@ -144,7 +152,14 @@ def _button_page(tc, flow="idle", model="M1", skip=False):
         after_idle = lambda self, fn: fn()
 
         def __init__(self):
-            self.runs, self.status = 0, []
+            self.runs, self.status, self.popup = 0, [], []
+            self.scan_entries = {"select": _Box("L1"), "shift": _Box("L2")}
+
+        def _show_ng_popup(self):
+            self.popup.append("open")
+
+        def _close_ng_popup(self):
+            self.popup.append("closed")
 
         def _skip_scan(self):
             return self.settings["test"]["skip_scan"]
@@ -177,11 +192,16 @@ def test_ng_part_waits_for_the_ng_box():
     page._check_start_button({"NG box": False})
     page._ng_part_done({"verdict": "OK"})
     assert not getattr(page, "_ng_pending", False) and page._ng_block() is False
-    page._ng_part_done({"verdict": "NG"})
+    page._ng_part_done({"verdict": "NG", "stages": [{"stage": "select", "verdict": "OK"},
+                                                    {"stage": "shift", "verdict": "NG"}]})
+    assert page.settings["test"]["ng_box_cables"] == ["SHIFT"]       # named on the pop-up
     assert page._ng_pending and page._ng_block("Start") is True and "NG box" in page.status[-1]
+    assert page.popup == ["open"]                          # NG: the pop-up opens
     page._check_start_button({"NG box": False})
-    page._check_start_button({"NG box": True})
+    page._check_start_button({"NG box": True})            # NG reset pressed
     assert page._ng_pending is False and page._ng_block() is False
+    assert page.popup == ["open", "closed"]                # ... closes the pop-up
+    assert all(b.text == "" for b in page.scan_entries.values())   # and empties the scan boxes
     held = _button_page(tc)
     held._check_start_button({"NG box": True})
     held._ng_part_done({"verdict": "NG"})

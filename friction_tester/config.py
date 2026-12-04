@@ -116,6 +116,7 @@ DEFAULT_SETTINGS = {
         # @vendorCode@ on the part label (COM Setting page); blank = the scanned label's V field
         "vendor_code": "",
         "ng_box_pending": False,   # an NG part not yet put in the NG box (P0001A): next test blocked
+        "ng_box_cables": [],       # ... and its NG cable(s), SELECT / SHIFT, named on the NG pop-up
         "label_serial": 0,         # last @lotNo@ / @traceabilityCode@ printed (5 digits, +1 per part label)
         # PC date check (clock_check.py): no test while the PC date is behind a scanned label's
         # date or the latest day a part was saved on (latest_date, kept by the app).

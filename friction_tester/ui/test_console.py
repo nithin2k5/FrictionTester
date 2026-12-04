@@ -776,6 +776,7 @@ class TestConsolePage(tk.Frame):
         self.after(200, self._poll)
         self.after(30000, self._watch_day)
         self.after(800, lambda: self._alive and self._check_date())
+        self.after(900, lambda: self._alive and getattr(self, "_ng_pending", False) and self._show_ng_popup())
         self._load_model_list()
         if self.kd:
             self._start_kd()
@@ -2705,10 +2706,15 @@ class TestConsolePage(tk.Frame):
         """A finished NG part blocks the next test until the NG box input turns ON."""
         if record.get("verdict") != "NG":
             return
+        cables = [st["stage"].upper() for st in record.get("stages") or []
+                  if st.get("stage") in ("select", "shift") and st.get("verdict") == "NG"]
+        self.settings["test"]["ng_box_cables"] = cables      # saved with ng_box_pending below
         self._ng_pending = True
         log = getattr(self, "pc_log", None)
         if log is not None:
-            log.log("NG_BOX", record.get("part_id", "-"), result="waiting for the NG box")
+            log.log("NG_BOX", record.get("part_id", "-"), result="waiting for the NG box",
+                    ng=",".join(cables) or "-")
+        self._show_ng_popup()
 
     def _ng_part_boxed(self):
         if not getattr(self, "_ng_pending", False):
@@ -2717,7 +2723,67 @@ class TestConsolePage(tk.Frame):
         log = getattr(self, "pc_log", None)
         if log is not None:
             log.log("NG_BOX", "-", result="NG part put in the NG box")
+        self._close_ng_popup()
+        for e in self.scan_entries.values():         # empty scan boxes for the next part
+            try:
+                e.delete(0, "end")
+            except tk.TclError:
+                pass
         self._set_status("NG part put in the NG box - ready for the next part", theme.PASS, 6)
+
+    def _show_ng_popup(self):
+        """NG part: a red pop-up that stays until the NG reset / NG box input (P0001A) turns ON
+        (_ng_part_boxed closes it). It has no button and cannot be closed by hand; it does not
+        lock the rest of the console (STOP, pages), and the next test is blocked meanwhile."""
+        old = getattr(self, "_ng_popup", None)
+        if old is not None and old.winfo_exists():
+            old.lift()
+            return
+        top = tk.Toplevel(self)
+        top.title("NG part")
+        band = theme.FAIL
+        top.configure(bg=band, padx=8, pady=8)
+        top.resizable(False, False)
+        top.transient(self.winfo_toplevel())
+        top.protocol("WM_DELETE_WINDOW", lambda: None)        # only NG reset closes it
+        indic = messagebox._indic_font(top)
+        head = tk.Frame(top, bg=band)
+        head.pack(fill="x")
+        for text, font in (("NG PART", _font(30, True)), ("NG பாகம்", (indic, 22, "bold")),
+                           ("NG पार्ट", (indic, 22, "bold"))):
+            tk.Label(head, text=text, bg=band, fg="white", font=font).pack(padx=40)
+        body = tk.Frame(top, bg=theme.PANEL)
+        body.pack(fill="both", expand=True)
+        cables = self.settings["test"].get("ng_box_cables") or []
+        if cables:                                            # which cable failed: SELECT / SHIFT / both
+            row = tk.Frame(body, bg=theme.PANEL)
+            row.pack(pady=(16, 4))
+            tk.Label(row, text="NG cable:", bg=theme.PANEL, fg=T.L_TEXT, font=_font(18, True)).pack(side="left")
+            for cable in cables:
+                tk.Label(row, text=f" {cable} ", bg=band, fg="white", font=_font(26, True),
+                         padx=10).pack(side="left", padx=(10, 0))
+        for text, font in (("Put the part in the NG box, then press NG RESET.", _font(17, True)),
+                           ("பாகத்தை NG பெட்டியில் போட்டு, NG RESET அழுத்தவும்.", (indic, 16, "bold")),
+                           ("पार्ट को NG बॉक्स में डालें, फिर NG RESET दबाएँ।", (indic, 16, "bold"))):
+            tk.Label(body, text=text, bg=theme.PANEL, fg=T.L_TEXT, font=font, justify="center",
+                     wraplength=720).pack(padx=30, pady=(10, 2))
+        tk.Label(body, text="The next test starts only after NG RESET.", bg=theme.PANEL, fg=theme.MUTED,
+                 font=_font(12)).pack(padx=30, pady=(10, 18))
+        top.update_idletasks()
+        root = self.winfo_toplevel()
+        x = root.winfo_rootx() + (root.winfo_width() - top.winfo_reqwidth()) // 2
+        y = root.winfo_rooty() + (root.winfo_height() - top.winfo_reqheight()) // 3
+        top.geometry(f"+{max(0, x)}+{max(0, y)}")
+        top.lift()
+        self._ng_popup = top
+
+    def _close_ng_popup(self):
+        top, self._ng_popup = getattr(self, "_ng_popup", None), None
+        if top is not None:
+            try:
+                top.destroy()
+            except tk.TclError:
+                pass
 
     def _ng_block(self, source="RUN"):
         """True (with a message) while the last NG part is not in the NG box yet."""
