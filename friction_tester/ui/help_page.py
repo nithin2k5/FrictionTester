@@ -159,8 +159,9 @@ CHAPTERS = [
 
 ("Running a Test", [
     ("steps", [
-        "Test Console: pick the model in the list and press MODEL CHANGE (or double-click it). "
-        "The cable panels fill with its conditions and the PLC parameters are sent.",
+        "Test Console: type or scan the part number into PART NO (or pick it in the list) and press "
+        "Enter or MODEL CHANGE. The model with that part number is loaded (case, dashes and spaces "
+        "are ignored): the cable panels fill with its conditions and the PLC parameters are sent.",
         "Type the Lot Qty (how many good parts make one box) and press Enter - it is asked for on "
         "every Model Change.",
         "No RUN is needed: when the axes are home and the parameters confirmed, the SELECT box is "
@@ -393,6 +394,10 @@ CHAPTERS = [
                                                "name, and the PRN file is in prn_templates."),
         ("no label printed: the model has no PRN Template", "Set the PRN Template in Model "
                                                              "Settings, then MODEL CHANGE."),
+        ("Part not found", "No model in Model Settings has that part number - check the number, "
+                           "or set it on the model in Model Settings."),
+        ("Part number on several models", "Two or more models share that part number - give each "
+                                          "model its own part number in Model Settings."),
         ("Wrong label", "The label is not the loaded model's - check the cable / the model."),
         ("Label already tested", "This traceability code was tested before - use a new cable."),
         ("the traceability check needs the database", "Check MySQL is running, then scan again."),
