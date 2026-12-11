@@ -161,7 +161,9 @@ CHAPTERS = [
     ("steps", [
         "Test Console: type or scan the part number into PART NO (or pick it in the list) and press "
         "Enter or MODEL CHANGE. The model with that part number is loaded (case, dashes and spaces "
-        "are ignored): the cable panels fill with its conditions and the PLC parameters are sent.",
+        "are ignored): the cable panels fill with its conditions and the PLC parameters are sent. "
+        "While you type, a list of the matching part numbers opens under the box (those starting "
+        "with what you typed first): Up / Down pick one, Enter loads it, Escape closes the list.",
         "Type the Lot Qty (how many good parts make one box) and press Enter - it is asked for on "
         "every Model Change.",
         "No RUN is needed: when the axes are home and the parameters confirmed, the SELECT box is "

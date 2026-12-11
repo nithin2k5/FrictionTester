@@ -1928,8 +1928,18 @@ class TestConsolePage(tk.Frame):
         tk.Label(mrow, text="PART NO", bg=self.CARD, fg=theme.MUTED, font=_font(8, True)).pack(side="left")
         self.model_entry = ttk.Combobox(mrow, values=[], font=_font(10), height=15, style="L.TCombobox")
         self.model_entry.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        self.model_entry.bind("<Return>", lambda _e: self.model_change())
-        self._models = []
+        # While typing, the drop-down narrows to the matching part numbers (those starting
+        # with the text first) and a list of them opens under the box: Up / Down pick one,
+        # Enter loads it, Escape closes the list.
+        self.model_entry.bind("<Return>", self._part_enter)
+        self.model_entry.bind("<KP_Enter>", self._part_enter)
+        self.model_entry.bind("<KeyRelease>", self._part_typed)
+        self.model_entry.bind("<Down>", lambda _e: self._suggest_move(1))
+        self.model_entry.bind("<Up>", lambda _e: self._suggest_move(-1))
+        self.model_entry.bind("<Escape>", self._hide_suggest)
+        self.model_entry.bind("<FocusOut>", self._part_focus_out)
+        self.model_entry.bind("<<ComboboxSelected>>", lambda _e: self._hide_suggest())
+        self._models, self._parts, self._suggest = [], [], None
         tk.Button(body, text="MODEL CHANGE", command=self.model_change, bg=theme.UPDATE, fg="white",
                   activebackground=T.L_PRIMARY_DK, activeforeground="white", bd=0, pady=4, font=_font(9, True),
                   cursor="hand2").pack(fill="x", pady=(4, 0))
@@ -2319,7 +2329,107 @@ class TestConsolePage(tk.Frame):
             p = (r.get("MM_PART_NUMBER") or "").strip()
             if p and p not in parts:
                 parts.append(p)
-        self.model_entry.config(values=sorted(parts))
+        self._parts = sorted(parts, key=str.upper)
+        self.model_entry.config(values=self._parts)
+
+    # ---- PART NO type-ahead: the list narrows and sorts while typing ----
+    _SUGGEST_ROWS = 10
+    _NAV_KEYS = {"Up", "Down", "Return", "KP_Enter", "Escape", "Tab", "Shift_L", "Shift_R",
+                 "Control_L", "Control_R", "Alt_L", "Alt_R", "Left", "Right", "Home", "End"}
+
+    def _part_matches(self, text):
+        """Part numbers matching the typed text (case, spaces and dashes ignored): those that
+        start with it first, then those that contain it, each in order."""
+        from ..db import part_key
+        key = part_key(text)
+        parts = getattr(self, "_parts", [])
+        if not key:
+            return list(parts)
+        keys = [(p, part_key(p)) for p in parts]
+        return ([p for p, k in keys if k.startswith(key)] +
+                [p for p, k in keys if key in k and not k.startswith(key)])
+
+    def _part_typed(self, event):
+        if event.keysym in self._NAV_KEYS:
+            return
+        text = self.model_entry.get()
+        matches = self._part_matches(text)
+        self.model_entry.config(values=matches)
+        if text.strip() and matches and not (len(matches) == 1 and matches[0] == text.strip()):
+            self._show_suggest(matches)
+        else:
+            self._hide_suggest()
+
+    def _show_suggest(self, matches):
+        e = self.model_entry
+        if getattr(self, "_suggest", None) is None:
+            top = tk.Toplevel(self)
+            top.overrideredirect(True)
+            top.attributes("-topmost", True)
+            lb = tk.Listbox(top, font=_font(10), activestyle="none", exportselection=False,
+                            bg=self.TILE, fg=T.L_TEXT, selectbackground=theme.UPDATE,
+                            selectforeground="white", highlightthickness=1,
+                            highlightbackground=T.L_BORDER_2, relief="flat", bd=0)
+            lb.pack(fill="both", expand=True)
+            lb.bind("<ButtonRelease-1>", lambda _e: self._pick_suggest(load=False))
+            lb.bind("<Double-Button-1>", lambda _e: self._pick_suggest(load=True))
+            self._suggest, self._suggest_lb = top, lb
+        lb = self._suggest_lb
+        lb.delete(0, "end")
+        for p in matches:
+            lb.insert("end", p)
+        lb.config(height=min(len(matches), self._SUGGEST_ROWS))
+        e.update_idletasks()
+        self._suggest.geometry(f"{e.winfo_width()}x{lb.winfo_reqheight()}"
+                               f"+{e.winfo_rootx()}+{e.winfo_rooty() + e.winfo_height()}")
+        self._suggest.deiconify()
+        self._suggest.lift()
+
+    def _hide_suggest(self, _event=None):
+        if getattr(self, "_suggest", None) is not None:
+            self._suggest.withdraw()
+
+    def _suggest_open(self):
+        s = getattr(self, "_suggest", None)
+        return s is not None and s.winfo_viewable()
+
+    def _suggest_move(self, step):
+        """Up / Down walk the suggestions while the cursor stays in PART NO."""
+        if not self._suggest_open():
+            return None                          # the combobox opens its own list
+        lb = self._suggest_lb
+        cur = lb.curselection()
+        i = (cur[0] + step) if cur else (0 if step > 0 else lb.size() - 1)
+        i = max(0, min(lb.size() - 1, i))
+        lb.selection_clear(0, "end")
+        lb.selection_set(i)
+        lb.see(i)
+        return "break"
+
+    def _pick_suggest(self, load):
+        cur = self._suggest_lb.curselection()
+        if cur:
+            self.model_entry.delete(0, "end")
+            self.model_entry.insert(0, self._suggest_lb.get(cur[0]))
+        self._hide_suggest()
+        self.model_entry.focus_set()
+        self.model_entry.icursor("end")
+        if load:
+            self.model_change()
+
+    def _part_enter(self, _event=None):
+        """Enter: the highlighted suggestion (if any) goes into PART NO, then Model Change."""
+        if self._suggest_open() and self._suggest_lb.curselection():
+            self._pick_suggest(load=True)
+        else:
+            self._hide_suggest()
+            self.model_change()
+        return "break"
+
+    def _part_focus_out(self, _event=None):
+        # Later, so a click on a suggestion lands before the list is hidden.
+        self.after(200, lambda: self._alive and self.focus_get() is not self.model_entry
+                   and self._hide_suggest())
 
     def model_change(self):
         """Load the model of the entered part number: its SELECT CABLE and SHIFT CABLE conditions."""
@@ -2454,6 +2564,8 @@ class TestConsolePage(tk.Frame):
         self.current_model.config(text=(f"{model}  ·  {mtype}" if mtype else model) if model else "No model loaded")
         part = t.get("part_number", "")
         self.part_lbl.config(text=f"Part  {part}" if part else "Part —")
+        self._hide_suggest()
+        self.model_entry.config(values=self._parts)   # the full list again after a load
         self.model_entry.delete(0, "end")
         if model and part:
             self.model_entry.insert(0, part)
