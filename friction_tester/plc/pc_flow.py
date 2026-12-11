@@ -270,11 +270,17 @@ def lvdt_follows(readings, expected):
 
 
 def stroke_points(pull, push, stroke):
-    """Valid samples [(t, load, lvdt), ...] of one PULL / PUSH -> ({"pull": [(x, load)],
+    """Samples [(t, load, lvdt), ...] of one PULL / PUSH -> ({"pull": [(x, load)],
     "push": [...]}, source, problem) on the centred stroke axis. The LVDT is the only
     stroke source: source "lvdt" and problem None when it was read and followed the
     stroke; otherwise no points, source None and the reason (no LVDT reading, or the
-    reading did not follow the axis: not wired, wrong NI channel, not scaled to mm)."""
+    reading did not follow the axis: not wired, wrong NI channel, not scaled to mm).
+
+    The axis is centred on every LVDT reading, also those taken while the load cell gave
+    no reading: the stroke start is the first LVDT reading (axis at rest), not the first
+    one that came with a load - a late first load (L2 in stream mode) would otherwise
+    shift the axis and leave an outer position "not covered". Only samples with a load
+    reading become points; no load is filled in."""
     lv = {"pull": [s for s in pull if s[2] is not None], "push": [s for s in push if s[2] is not None]}
     none = {"pull": [], "push": []}
     if not (lv["pull"] or lv["push"]):
@@ -284,7 +290,8 @@ def stroke_points(pull, push, stroke):
         return none, None, (f"the LVDT reading moved only {max(moved) - min(moved):.2f} of "
                             f"{stroke:g} mm")
     xs = centre_lvdt([s[2] for s in lv["pull"]], [s[2] for s in lv["push"]], stroke / 2)
-    return {d: list(zip(x, (s[1] for s in lv[d]))) for d, x in zip(("pull", "push"), xs)}, "lvdt", None
+    return ({d: [(xi, s[1]) for xi, s in zip(x, lv[d]) if s[1] is not None]
+             for d, x in zip(("pull", "push"), xs)}, "lvdt", None)
 
 
 def evaluate_axis(strokes, cond, mcfg):
@@ -350,7 +357,7 @@ def evaluate_axis(strokes, cond, mcfg):
         last = strokes[-1] if strokes else {}
         points, no_stroke = {"pull": [], "push": []}, None
         if positions:
-            points, stroke_source, no_stroke = stroke_points(valid(last.get("pull")), valid(last.get("push")),
+            points, stroke_source, no_stroke = stroke_points(last.get("pull") or [], last.get("push") or [],
                                                              cond["stroke"])
         for d in values:
             pts = points[d]
@@ -446,6 +453,7 @@ class CableRoutine:
         self.op = None
         self.capture = None
         self.defer_since = None         # waiting for a fresh poll before the next request
+        self.reading_since = None       # waiting for the capture's first load / LVDT reading
         self.read_errors = set()        # why force reads failed during this routine
         self.strokes = []
         self.evidence = []
@@ -1504,7 +1512,9 @@ class PcController:
                                      test=r.test_id, notes="; ".join(z["notes"]) or "-")
                     if self._wait_fresh(r, kind):          # zeroing took the snapshot past freshness
                         return
-                r.defer_since = None
+                if kind in ("pull", "push") and self._wait_first_reading(r, kind):
+                    return
+                r.defer_since = r.reading_since = None
                 why = self._start_op(op, now)
                 if why:
                     self._fail_routine(r, f"{op.name} not started: {why}")
@@ -1552,6 +1562,27 @@ class PcController:
             self.log.log("WAIT", f"{pp.AXIS_NAME[r.axis]} {kind.upper()}: status {age:.1f} s old - "
                          "request held for the next poll", test=r.test_id)
         return t - r.defer_since < float(self.timeouts.get("stale_wait", 3 * fresh))
+
+    def _wait_first_reading(self, r, kind):
+        """True: leave the PULL / PUSH request for the next poll - the capture has no reading
+        yet (load, and LVDT when the cable has one). A stream-mode load cell (L2) gives its
+        first reading a frame or two after the capture starts; requested at once, the axis
+        would already be moving and the stroke's start not measured. Held at most
+        `first_reading` s (default 1.0), then requested anyway and logged. Only timing:
+        no reading is changed or filled in."""
+        ready = getattr(self.sampler, "has_reading", None)
+        if ready is None or r.capture is None or ready(r.capture):
+            return False
+        t = self.clock()
+        if r.reading_since is None:
+            r.reading_since = t
+        limit = float(self.timeouts.get("first_reading", 1.0))
+        if t - r.reading_since < limit:
+            return True
+        self.log.log("WAIT", f"{pp.AXIS_NAME[r.axis]} {kind.upper()}: no load/LVDT reading within {limit:g} s "
+                     "of the capture start - stroke requested anyway", test=r.test_id)
+        r.evidence.append(f"{kind.upper()}: no first reading within {limit:g} s")
+        return False
 
     def _routine_finished(self, r):
         part = self.part

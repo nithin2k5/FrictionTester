@@ -304,6 +304,73 @@ def test_slow_zero_on_both_axes_waits_for_a_fresh_poll():
         assert sum(1 for c in r.sampler.captures if c[0] == axis and c[1] == "pull") == 1   # zeroed once
 
 
+def test_stroke_waits_for_the_first_reading():
+    """SHIFT's stream-mode load cell (L2) gives its first reading late: the PULL / PUSH
+    request is held until the capture has one, so the stroke start is measured at rest.
+    SELECT, already reading, is not held."""
+    r = Rig()
+    r.confirm_params()
+    ready_at = {}
+
+    def has_reading(cap):
+        ready_at.setdefault(cap, r.clock.t + (0.4 if cap[0] == "shift" else 0.0))
+        return r.clock.t >= ready_at[cap]
+
+    r.sampler.has_reading = has_reading
+    requested = {}
+    start_op = r.ctl._start_op
+
+    def spy(op, now):
+        requested.setdefault((op.axis, op.kind), now)
+        return start_op(op, now)
+
+    r.ctl._start_op = spy
+    r.run_part("AT")
+    assert r.parts()[0]["verdict"] == "OK"
+    for kind in ("pull", "push"):
+        caps = [c for c in ready_at if c[0] == "shift" and c[1] == kind]
+        assert caps and requested[("shift", kind)] >= ready_at[caps[0]]
+    assert not any("requested anyway" in m for m in r.log.lines if isinstance(m, str))
+
+
+def test_stroke_without_a_first_reading_is_requested_after_the_limit():
+    """No reading at all: the request goes ahead after first_reading s (logged), and the
+    missing samples make the cable INCOMPLETE - nothing is filled in."""
+    r = Rig(timeouts={"first_reading": 0.3})
+    r.confirm_params()
+    r.sampler.has_reading = lambda cap: cap[0] != "shift"
+    r.sampler.data[("shift", "pull")] = []
+    r.run_part("AT")
+    part = r.parts()[0]
+    assert part["verdict"] == "INCOMPLETE"
+    assert r.sim.starts["shift"]["pull"] == 1
+    assert any("SHIFT PULL: no load/LVDT reading within 0.3 s" in m for m in r.log.lines)
+
+
+def test_positions_centred_on_the_first_lvdt_reading_not_the_first_load():
+    """The load cell's first reading comes after 2 mm of travel: the axis is still centred
+    on the first LVDT reading (at rest), so every load stays at the position it was
+    measured at - and the positions the load cell did not cover are not filled in."""
+    cond = dict(COND, stroke=22.0, load_min=0.0, load_max=10.0)
+    rules = dict(RULES, judge="positions")
+
+    def stroke(a, b, late_mm=0.0):
+        step = 0.25 if b > a else -0.25
+        pts = [a + i * step for i in range(int(abs(b - a) / 0.25) + 1)]
+        return [(i * 0.01, None if abs(x - a) < late_mm else 1.0 + (x - a) / 10, x)
+                for i, x in enumerate(pts)]
+
+    on_time = evaluate_axis([{"pull": stroke(0, 23), "push": stroke(23, 0)}], cond, rules)
+    assert on_time["verdict"] == "OK"
+    # load from 2 mm on: the PULL value at -9.9 mm (1.1 mm from the start) was not measured
+    late = evaluate_axis([{"pull": stroke(0, 23, 2.0), "push": stroke(23, 0)}], cond, rules)
+    assert late["verdict"] == "INCOMPLETE"
+    assert any("PULL: position -9.9 mm not covered" in p for p in late["problems"])
+    # load from 1 mm on: -9.9 is covered, and the values are the ones measured there
+    small = evaluate_axis([{"pull": stroke(0, 23, 1.0), "push": stroke(23, 0)}], cond, rules)
+    assert small["verdict"] == "OK" and small["pull"] == pytest.approx(on_time["pull"])
+
+
 def test_scan_switch_off_lets_run_start_the_part_without_labels():
     """SCAN OFF from the console: the armed label wait is dropped and RUN starts the part;
     SCAN ON again: RUN only arms the label wait."""

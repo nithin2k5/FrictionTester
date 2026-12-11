@@ -194,6 +194,7 @@
         "meas_dwell": 1.0,
         "meas_settle": 0.5,
         "stroke_min_hold": 1.5,
+        "first_reading": 1.0,
         "params": 3.0,
         "params_settle": 0.5,
         "part": 600.0,

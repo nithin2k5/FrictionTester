@@ -393,6 +393,13 @@ class Sampler:
         cap.thread.start()
         return cap
 
+    def has_reading(self, cap):
+        """True once the capture holds a sample with a load reading and, when the cable has
+        an LVDT row (measurement.stroke), an LVDT reading too: the stroke may start, its
+        start position is then read with the axis at rest."""
+        need_lvdt = bool((self.mcfg.get("stroke") or {}).get(cap.axis))
+        return any(s[1] is not None and (s[2] is not None or not need_lvdt) for s in list(cap.samples))
+
     STOP_JOIN_S = 2.0
 
     def stop(self, cap):
