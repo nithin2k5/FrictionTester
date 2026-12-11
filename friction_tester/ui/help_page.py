@@ -199,26 +199,81 @@ CHAPTERS = [
              "the same time has been verified on this machine (machine_profile.mt_parallel_verified)."),
 ]),
 
-("The Test Cycle", [
-    ("p", "For each cable the PLC moves the axis like this (Stroke 10; the travel limits are set "
-          "automatically, 2 mm outside the stroke):"),
+("How a Test Works (A to Z)", [
+    ("p", "This chapter follows one part from loading the model to the saved result. The example "
+          "uses Stroke 22 mm and no Positions entered, so PULL1-3 / PUSH1-3 are read at "
+          "-9.9 / 0 / +9.9 mm. SELECT and SHIFT run the same steps at the same time, each with its "
+          "own axis, loadcell and LVDT."),
+    ("h", "A. Load the model"),
+    ("bul", [
+        "PART NO + Enter (or MODEL CHANGE) loads the model with that part number.",
+        "From each cable's condition the app works out the PLC words and sends them: speed, "
+        "measurement start = -Stroke/2 (-11 mm), PULL travel = Stroke (22 mm), travel limits = "
+        "Stroke/2 + 2 mm rounded up (-13 / +13 mm). Position 1-3 are not sent - the PC uses them.",
+        "The PLC must confirm the words before anything moves (\"Parameters not confirmed\" if not).",
+    ]),
+    ("h", "B. Scan the labels"),
+    ("bul", [
+        "Scan the SELECT label, then the SHIFT label. Each must hold the model's part number and "
+        "ALC code and a traceability code never tested before (see Scanning Labels).",
+        "The SHIFT label starts the part: both cables are tested together.",
+    ]),
+    ("h", "C. Home and measurement start"),
     ("pre", "  - limit   start          home            PULL end   + limit\n"
-            "    -7       -5              0                +6          +7\n"
+            "   -13      -11              0                +12         +13\n"
             "             |<============= PULL ============>|\n"
             "             |<============= PUSH =============|\n"
-            "             1 x PULL + PUSH   ->  PULL1-3 / PUSH1-3 at Position 1-3"),
+            "   the graph shows -11 .. +11 (the Stroke); the PLC's extra 1 mm is left off"),
     ("steps", [
-        "Home: both axes at origin.",
-        "Measurement start: the axis moves to -Stroke/2.",
-        "Before each PULL and PUSH the app waits until the cable's loadcell and LVDT have given "
-        "their first reading (at most 1 s), so the stroke start is measured with the axis at rest.",
-        "PULL: from the start to +Stroke/2 + 1 mm while the force is recorded.",
-        "PUSH: back to the start while the force is recorded.",
-        "PULL1-3 / PUSH1-3 are read from this one PULL and PUSH, at Position 1-3.",
+        "Home: an axis that is not at origin is homed first.",
+        "Measurement start: the axis moves to -Stroke/2 (-11 mm) and stops there.",
     ]),
-    ("p", "A stroke ends when the PLC sets its completion flag. Every step is checked: the PLC "
-          "must accept the request, start the sequence and finish it in time, or the cable "
-          "result is INCOMPLETE with the reason."),
+    ("h", "D. Before each stroke"),
+    ("bul", [
+        "Auto zero (first stroke of each part): the load now, with nothing pulling, becomes zero for "
+        "this part - for the result loadcell and the NI graph load. Over 1 kgf it is not zeroed "
+        "(something rests on the loadcell) and the event log says so. The LVDT is never zeroed.",
+        "Recording starts, then the app waits until the cable's loadcell and LVDT have given their "
+        "first reading (at most 1 s). Only then is the PULL / PUSH requested, so the start of the "
+        "stroke is measured with the axis at rest.",
+    ]),
+    ("h", "E. PULL and PUSH - what is recorded"),
+    ("p", "PULL moves from -11 to +12 mm; PUSH moves back to -11. Each stroke ends when the PLC sets "
+          "its completion flag; the PLC must also accept the request, start the sequence and finish "
+          "in time, or the cable is INCOMPLETE with the reason. Two kinds of data are recorded at the "
+          "same time:"),
+    ("kv", [
+        ("Result readings", "Every 20 ms, or as fast as the loadcell answers: the serial loadcell's load (L1 = SELECT, L2 = SHIFT) "
+                            "together with the LVDT stroke of that moment. These give PULL1-3 / "
+                            "PUSH1-3 and the verdict."),
+        ("Graph samples", "Every analog sample of the NI card (1000 per second as set): the NI "
+                          "loadcell channel against the LVDT. These draw the graph only."),
+    ]),
+    ("h", "F. Back to origin"),
+    ("p", "After the PUSH the axis is positioned back to origin (the app writes Measurement start 0 "
+          "for the move, then the model's value again). It is not an origin search."),
+    ("h", "G. Working out PULL1-3 / PUSH1-3"),
+    ("steps", [
+        "The stroke axis is set from the LVDT: the first LVDT reading of the PULL (axis at rest) "
+        "is -Stroke/2 (-11 mm) and the pull direction is +, whatever the LVDT's own zero and polarity.",
+        "Readings without a load value are not used; nothing is filled in.",
+        "At each position (-9.9 / 0 / +9.9) the load is taken from the two readings either side of "
+        "it, on a straight line between them, for the PULL and for the PUSH. The sign is ignored.",
+        "Val = the mean of the six values. OK when Val is inside LOAD min-max (limits included), "
+        "NG when outside.",
+        "INCOMPLETE when it cannot be judged: a position the readings do not reach ('not covered'), "
+        "fewer than 3 readings in a stroke, no LVDT reading or an LVDT that did not move with the "
+        "axis, an empty LOAD limit, or a failed step.",
+    ]),
+    ("h", "H. The part result"),
+    ("bul", [
+        "Both cables OK = part OK. Either cable INCOMPLETE = part INCOMPLETE. Otherwise either NG = "
+        "part NG.",
+        "The results stay on screen about 2 s, then the part is saved (TBL_TEST_RESULTS, its graph in "
+        "TBL_TEST_GRAPHS) and OK / NG are counted. INCOMPLETE is not counted.",
+        "OK: the part label(s) print and the part goes into the open box (Lot). NG: the NG PART "
+        "pop-up - the next part waits for NG RESET. INCMP: stays on screen so the reason can be read.",
+    ]),
 ]),
 
 ("Results and Judgement", [
@@ -238,21 +293,53 @@ CHAPTERS = [
           "while a finished part is not saved yet; saving is retried every 15 s."),
 ]),
 
-("The Graph", [
-    ("p", "Each cable panel draws Load against Stroke live while the strokes run: PULL and PUSH "
-          "share a graph, and each new stroke starts a fresh one. The graph uses the NI card "
-          "(loadcell channel and LVDT); the results always use the serial loadcells. Every "
-          "analog sample the NI card takes during a stroke is a graph point, so the Rate "
-          "on the COM Port page sets how many points per second are drawn. The "
-          "stroke axis is the LVDT only: when the LVDT gives no reading, or does not follow "
-          "the axis, a red note on the graph and an error popup (once a test) say why."),
+("How the Graph Is Drawn (A to Z)", [
+    ("p", "Each cable panel draws Load [kgf] against Stroke [mm] live while the strokes run, like the "
+          "LabVIEW screen. The graph is for seeing the cable; it never changes the result."),
+    ("h", "Where the points come from"),
+    ("bul", [
+        "Load: the NI card's loadcell channel (Loadcell 1 = SELECT, Loadcell 2 = SHIFT), after the "
+        "part's auto zero. If the NI card gives no load, the serial loadcell's readings are drawn "
+        "instead and a red note on the graph says so.",
+        "Stroke: the LVDT on the NI card (LVDT 1 = SELECT, LVDT 2 = SHIFT) - the only stroke axis. "
+        "Speed x time is never used.",
+    ]),
+    ("h", "Step by step"),
+    ("steps", [
+        "A new part clears the graph. PULL (blue) and PUSH (orange) share it.",
+        "The stroke axis spans 0.6 x Stroke either side (Stroke 22 -> -13.2 .. +13.2) with a dark "
+        "line at the stroke start (-11). The grid is 2 mm by 0.20 kgf; a dark line marks zero load.",
+        "Every NI sample is put into a 1/1.5 mm slice of the LVDT reading (1.5 points per mm). Each "
+        "slice is drawn as one point: the mean load at the mean stroke of its samples. This gives a "
+        "smooth line instead of sensor noise; the newest sample ends the line where the axis is now.",
+        "Centring: the first LVDT reading of the PULL becomes -Stroke/2 and pulling runs to the "
+        "right, whatever the LVDT's own zero and direction.",
+        "Only the Stroke is drawn: the PLC's extra 1 mm past +11 is left off, and where the line "
+        "crosses -11 or +11 a point is put exactly on it.",
+        "The PUSH is joined to the PULL at +11, and once the PUSH has ended the loop is closed at "
+        "-11, so PULL and PUSH make one closed shape.",
+        "The view grows by itself (never shrinks) so every point stays visible.",
+        "Spike limit (the box beside the cable title): dashed red lines at +/- the limit and a ring "
+        "on the peak of each place the line goes past it; Count shows how many. Display and log only.",
+    ]),
     ("kv", [
         ("+ / -", "Zoom in / out."),
         ("Fit", "Zoom to the drawn data."),
         ("◄ ► ▲ ▼", "Pan."),
     ]),
-    ("note", "If the NI card cannot be read the graph shows no points for that stroke and the "
-             "status line says why. The test result is not affected."),
+    ("h", "Graph and result are separate"),
+    ("p", "The values in the result boxes come from the serial loadcell (step E of How a Test Works), "
+          "not from the drawn line, so a small difference between the line and a result value is "
+          "normal. Both use the same LVDT and the same centring."),
+    ("h", "When the graph cannot be drawn"),
+    ("bul", [
+        "No LVDT reading: nothing is drawn; a red note and an error pop-up (once a part) say why.",
+        "The LVDT did not move with the axis (not wired, wrong NI channel, not scaled to mm): the "
+        "line is drawn as read, with the same note and pop-up. The cable is INCOMPLETE.",
+        "The NI card cannot be read: no points for that stroke; the status line says why.",
+    ]),
+    ("p", "The Report page stores and shows the same graph (built the same way from the same NI "
+          "samples) - click it to enlarge."),
 ]),
 
 ("Manual Operation", [
