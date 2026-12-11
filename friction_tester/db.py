@@ -12,6 +12,7 @@ TBL_MODEL_MASTER holds one row per model:
     LOAD (min ~ max) — as MM_SELECT_<attr> and MM_SHIFT_<attr>.
 """
 
+import re
 from contextlib import contextmanager
 
 try:
@@ -604,6 +605,24 @@ def get_model(model):
     with cursor(dictionary=True) as cur:
         cur.execute(f"SELECT ID, {', '.join(COLUMNS)} FROM {TABLE} WHERE MM_MODEL = %s", (model,))
         return cur.fetchone()
+
+
+def part_key(part):
+    """A part number as compared on the Test Console: letters and digits only, upper case
+    (43790-BM400, 43790 bm400 and 43790BM400 are the same part)."""
+    return re.sub(r"[^0-9A-Z]", "", (part or "").upper())
+
+
+def get_models_by_part(part):
+    """The models whose MM_PART_NUMBER is this part number (case, spaces and dashes
+    ignored), ordered by MM_MODEL. More than one means the part number is ambiguous."""
+    key = part_key(part)
+    if not key:
+        return []
+    with cursor(dictionary=True) as cur:
+        cur.execute(f"SELECT ID, {', '.join(COLUMNS)} FROM {TABLE} "
+                    f"WHERE MM_PART_NUMBER IS NOT NULL AND MM_PART_NUMBER <> '' ORDER BY MM_MODEL")
+        return [r for r in cur.fetchall() if part_key(r.get("MM_PART_NUMBER")) == key]
 
 
 def save_model(row):

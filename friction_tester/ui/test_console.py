@@ -1921,11 +1921,11 @@ class TestConsolePage(tk.Frame):
                                       bg=self.TILE, fg=theme.TITLE_FG, font=_font(12, True), anchor="w",
                                       padx=8, pady=3, highlightbackground=T.L_BORDER_2, highlightthickness=1)
         self.current_model.pack(fill="x", pady=(0, 4))
-        # Model number: type or scan it, or pick it from the drop-down list of models,
-        # then Enter or MODEL CHANGE fetches it from the database.
+        # Part number: type or scan it, or pick it from the drop-down list of part numbers,
+        # then Enter or MODEL CHANGE loads the model with that part number from the database.
         mrow = tk.Frame(body, bg=self.CARD)
         mrow.pack(fill="x")
-        tk.Label(mrow, text="MODEL NO", bg=self.CARD, fg=theme.MUTED, font=_font(8, True)).pack(side="left")
+        tk.Label(mrow, text="PART NO", bg=self.CARD, fg=theme.MUTED, font=_font(8, True)).pack(side="left")
         self.model_entry = ttk.Combobox(mrow, values=[], font=_font(10), height=15, style="L.TCombobox")
         self.model_entry.pack(side="left", fill="x", expand=True, padx=(6, 0))
         self.model_entry.bind("<Return>", lambda _e: self.model_change())
@@ -2314,27 +2314,33 @@ class TestConsolePage(tk.Frame):
             self.model_entry.config(values=[])
             self._set_status(f"Model list not loaded - database unavailable ({error})", theme.FAIL, 8)
             return
-        self.model_entry.config(values=[r["MM_MODEL"] for r in rows])
+        parts = []
+        for r in rows:
+            p = (r.get("MM_PART_NUMBER") or "").strip()
+            if p and p not in parts:
+                parts.append(p)
+        self.model_entry.config(values=sorted(parts))
 
     def model_change(self):
-        """Load the selected model: its SELECT CABLE and SHIFT CABLE conditions."""
+        """Load the model of the entered part number: its SELECT CABLE and SHIFT CABLE conditions."""
         if not self._model_change_allowed():
             self._set_status("Model Change: press STOP first — a test is in progress", theme.BUSY)
             return
-        model = self.model_entry.get().strip()
-        if not model:
-            self._set_status("Model Change: type, scan or pick a model number first", theme.BUSY)
+        part = self.model_entry.get().strip()
+        if not part:
+            self._set_status("Model Change: type, scan or pick a part number first", theme.BUSY)
             return
-        self.fetch_model(model)
+        self.fetch_model(part)
 
     def _model_change_allowed(self):
         """Idle, or waiting for the labels (any scanned label is dropped by the change)."""
         return self._flow in ("idle", "scan_both")
 
-    def fetch_model(self, model):
-        """Fetch a model's part and specifications from TBL_MODEL_MASTER, then load them."""
-        model = (model or "").strip()
-        if not model:
+    def fetch_model(self, part):
+        """Fetch the model with this part number (MM_PART_NUMBER; case, spaces and dashes
+        ignored) and its specifications from TBL_MODEL_MASTER, then load them."""
+        part = (part or "").strip()
+        if not part:
             return
         if not self._model_change_allowed():
             self._set_status("Model Change: press STOP first — a test is in progress", theme.BUSY)
@@ -2351,31 +2357,45 @@ class TestConsolePage(tk.Frame):
         def worker():
             try:
                 from .. import db
-                result["row"], result["error"] = db.get_model(model), None
+                result["rows"], result["error"] = db.get_models_by_part(part), None
             except Exception as exc:
-                result["row"], result["error"] = None, exc
+                result["rows"], result["error"] = [], exc
 
         def collect():
             if not self._alive:
                 return
-            if "row" not in result:
+            if "rows" not in result:
                 self.after(100, collect)
                 return
+            rows = result["rows"]
             if result["error"] is not None:
                 messagebox.showerror(Tri("Model error", "மாடல் பிழை", "मॉडल त्रुटि"),
                                      Tri("Could not read the model database.",
                                          "மாடல் தரவுத்தளத்தைப் படிக்க முடியவில்லை.",
                                          "मॉडल डेटाबेस नहीं पढ़ा जा सका।", result["error"]), parent=self)
-            elif result["row"] is None:
-                messagebox.showerror(Tri("Model not found", "மாடல் கிடைக்கவில்லை", "मॉडल नहीं मिला"),
-                                     Tri("This model is not in Model Settings. Check the model number.",
-                                         "இந்த மாடல் Model Settings-இல் இல்லை. மாடல் எண்ணைச் சரிபார்க்கவும்.",
-                                         "यह मॉडल Model Settings में नहीं है। मॉडल नंबर जाँचें।",
-                                         f"Model: {model}"), parent=self)
+            elif not rows:
+                self._set_status(f"Part number {part} not found", theme.FAIL, hold=6)
+                messagebox.showerror(Tri("Part not found", "பாகம் கிடைக்கவில்லை", "पार्ट नहीं मिला"),
+                                     Tri("No model in Model Settings has this part number. Check the part number.",
+                                         "இந்த பாக எண் கொண்ட மாடல் Model Settings-இல் இல்லை. பாக எண்ணைச் சரிபார்க்கவும்.",
+                                         "Model Settings में इस पार्ट नंबर का कोई मॉडल नहीं है। पार्ट नंबर जाँचें।",
+                                         f"Part number: {part}"), parent=self)
+            elif len(rows) > 1:
+                names = ", ".join(r["MM_MODEL"] for r in rows)
+                self._set_status(f"Part number {part} is on more than one model ({names})", theme.FAIL, hold=8)
+                messagebox.showerror(Tri("Part number on several models", "பல மாடல்களில் ஒரே பாக எண்",
+                                         "कई मॉडलों में एक ही पार्ट नंबर"),
+                                     Tri("More than one model in Model Settings has this part number. "
+                                         "Give each model its own part number in Model Settings.",
+                                         "Model Settings-இல் ஒன்றுக்கு மேற்பட்ட மாடல்களில் இந்த பாக எண் உள்ளது. "
+                                         "ஒவ்வொரு மாடலுக்கும் தனி பாக எண் கொடுக்கவும்.",
+                                         "Model Settings में एक से अधिक मॉडलों में यह पार्ट नंबर है। "
+                                         "हर मॉडल को अपना अलग पार्ट नंबर दें।",
+                                         f"Part number: {part}\nModels: {names}"), parent=self)
             else:
-                self._apply_model(result["row"])
+                self._apply_model(rows[0])
 
-        self._set_status(f"Fetching model {model}…", theme.UPDATE)
+        self._set_status(f"Fetching part number {part}…", theme.UPDATE)
         threading.Thread(target=worker, daemon=True).start()
         self.after(100, collect)
 
@@ -2435,8 +2455,8 @@ class TestConsolePage(tk.Frame):
         part = t.get("part_number", "")
         self.part_lbl.config(text=f"Part  {part}" if part else "Part —")
         self.model_entry.delete(0, "end")
-        if model:
-            self.model_entry.insert(0, model)
+        if model and part:
+            self.model_entry.insert(0, part)
 
     def _parse_label(self, label):
         """Check a scanned label against the loaded model's part number and ALC code.
@@ -2602,7 +2622,7 @@ class TestConsolePage(tk.Frame):
             expect = None
         # Not ready yet (idle, PC interface): the SELECT box still takes a scan, so the label is
         # seen and on_scan says why the test cannot start (a disabled box looks like a dead scanner).
-        # No model loaded: no box takes a scan and the cursor is left alone (MODEL NO first).
+        # No model loaded: no box takes a scan and the cursor is left alone (PART NO first).
         loaded = bool(self.settings["test"]["select"].get("model"))
         typing = expect or ("select" if self.pc and self._flow == "idle" and loaded and not self._skip_scan()
                             else None)

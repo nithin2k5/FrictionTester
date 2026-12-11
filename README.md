@@ -150,9 +150,11 @@ rows.
 
 ### Loading a model
 
-Type or scan a model number into **MODEL NO** and press Enter (or pick it in the list and press
-MODEL CHANGE). The app fetches that model from `TBL_MODEL_MASTER`: part number, Type and the SELECT /
-SHIFT test conditions. Unknown model numbers show a "Model not found" pop-up. Every scanned label
+Type or scan a part number into **PART NO** and press Enter (or pick it in the list and press
+MODEL CHANGE). The app fetches the model with that part number (`MM_PART_NUMBER`; case, spaces and
+hyphens ignored) from `TBL_MODEL_MASTER`: model, Type and the SELECT / SHIFT test conditions. Unknown
+part numbers show a "Part not found" pop-up; a part number on more than one model shows a pop-up
+naming those models and nothing is loaded. Every scanned label
 must contain the loaded part number (spaces and hyphens ignored); a label for another part shows a
 "Wrong label" pop-up and no test starts. RUN also needs a part number and a Lot Qty.
 
