@@ -92,10 +92,20 @@ CHAPTERS = [
     ("h", "Loadcells"),
     ("kv", [
         ("COM port / baud", "The indicator's RS232 port; 9600 unless the indicator was changed (F-41)."),
-        ("ID", "Required. Type the ID set in the indicator (F-40): 00 = stream mode, "
-               "01-99 = command mode. Loadcell 2 on this machine is 01. CONNECT refuses a blank ID."),
-        ("TEST / ZERO", "TEST reads one value; ZERO zeroes the indicator."),
+        ("ID", "The ID set in the indicator (F-40): 00 = stream mode, 01-99 = command mode. "
+               "Blank = found on CONNECT. The status shows the mode in use: 'stream' or 'ID01'."),
+        ("TEST / ZERO", "TEST reads one value; ZERO zeroes the indicator (command mode only)."),
     ]),
+    ("note", "Set both indicators to command mode (F-40 = 01-99, e.g. L1 = 01, L2 = 02). The mode is "
+             "set on the indicator's own front panel, not by the app - the app only follows it. In "
+             "command mode the PC asks for a value and gets it at once. In stream mode (F-40 = 000) the "
+             "indicator sends values at its own pace: the PC has to drop the half-sent line and wait "
+             "for the next whole one, so the first reading of a stroke comes later. On this machine "
+             "Loadcell 2 (SHIFT) was found in stream mode, and SHIFT was sometimes INCOMPLETE "
+             "('position ... not covered') while SELECT (command mode) was not. The app now waits for "
+             "the first reading before each stroke, but command mode keeps that wait short. After "
+             "changing F-40, reconnect the loadcell here. Check with whoever looks after the "
+             "indicators first: another device may use the stream output."),
     ("h", "NI card"),
     ("kv", [
         ("Device", "The NI USB-6210 (Rescan Ports lists it). Without a device the graph stays empty."),
@@ -200,6 +210,8 @@ CHAPTERS = [
     ("steps", [
         "Home: both axes at origin.",
         "Measurement start: the axis moves to -Stroke/2.",
+        "Before each PULL and PUSH the app waits until the cable's loadcell and LVDT have given "
+        "their first reading (at most 1 s), so the stroke start is measured with the axis at rest.",
         "PULL: from the start to +Stroke/2 + 1 mm while the force is recorded.",
         "PUSH: back to the start while the force is recorded.",
         "PULL1-3 / PUSH1-3 are read from this one PULL and PUSH, at Position 1-3.",
@@ -386,7 +398,11 @@ CHAPTERS = [
          "Enter a value inside the range."),
         ("Waiting for … to reach origin", "Normal - the test starts when both axes are home."),
         ("loadcell L2 is not connected", "Connect Loadcell 2 on COM Setting (with its ID)."),
-        ("Enter ID 00-99", "Type the indicator ID (F-40) before CONNECT."),
+        ("position … mm not covered by the stroke data",
+         "The loadcell gave no reading at that part of the stroke (INCOMPLETE). If it keeps "
+         "happening on one cable, check its loadcell's mode on COM Setting - command mode is "
+         "recommended (see COM Setting). The event log line 'no load/LVDT reading within 1 s' "
+         "means the loadcell or LVDT did not answer at all: check its cable."),
         ("… graph: NI card … points not drawn", "Select the NI device on COM Setting; check the "
                                                 "sensor rows."),
         ("PC request bits are ON in the PLC", "Inspect the machine, then press STOP."),
