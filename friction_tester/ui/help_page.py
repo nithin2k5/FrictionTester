@@ -430,7 +430,8 @@ CHAPTERS = [
         ("@partNumber@ @modelName@ @alcCode@", "The model's part number, name and ALC code."),
         ("@vendorCode@", "The Vendor Code on COM Setting (Machine card); left blank there, the "
                          "scanned label's V field."),
-        ("@lotNo@ @traceabilityCode@", "The label serial: 5 digits, +1 for every part label printed "
+        ("@lotNo@ @traceabilityCode@", "The label serial: 5 digits, +1 for every part label printed. "
+                                       "Each model counts its own: a new model starts at 00001 "
                                        "(e.g. 00042; after 99999 it starts again at 00001)."),
         ("@station1@ @station2@", "Final load of the SELECT / SHIFT cable, 2 decimals (on both "
                                   "AT labels)."),
@@ -451,7 +452,8 @@ CHAPTERS = [
           "export to CSV. The selected cycle shows its values against the LOAD limits, why it was "
           "NG / INCOMPLETE, and a small Load-Stroke graph - click the graph to enlarge it."),
     ("kv", [
-        ("Lot No", "The 5-digit number printed on the cable's part label (@lotNo@). AT: SELECT and "
+        ("Lot No", "The 5-digit number printed on the cable's part label (@lotNo@), counted per "
+                   "model (a new model starts at 00001). AT: SELECT and "
                    "SHIFT each have their own; MT: one for the part. \"-\" = no label was printed "
                    "(NG / INCOMPLETE part). Type it in Label / lot to find the result."),
         ("Label", "The scanned cable label; \"-\" on both rows of an NG part."),

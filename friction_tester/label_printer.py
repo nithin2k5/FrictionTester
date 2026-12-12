@@ -13,7 +13,7 @@ placeholders are replaced if the template contains them (others are left as is):
 and the same @style@ names as the lot label (lot_label.py):
 
     @partNumber@ @modelName@ @alcCode@ @vendorCode@ @machineID@ @machineID_NoAlphabet@
-    @lotNo@ / @traceabilityCode@  5-digit label serial (test.label_serial, +1 per label)
+    @lotNo@ / @traceabilityCode@  5-digit label serial (test.label_serials, per model, +1 per label)
     @station1@ / @station2@       final load of the SELECT / SHIFT cable, 2 decimals
     @stationNo@ / @stationLoad@   this label's cable: 1 + SELECT load, 2 + SHIFT load (AT);
                                   blank on an MT part's one label

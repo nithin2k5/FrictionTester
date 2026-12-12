@@ -117,7 +117,11 @@ DEFAULT_SETTINGS = {
         "vendor_code": "",
         "ng_box_pending": False,   # an NG part not yet put in the NG box (P0001A): next test blocked
         "ng_box_cables": [],       # ... and its NG cable(s), SELECT / SHIFT, named on the NG pop-up
-        "label_serial": 0,         # last @lotNo@ / @traceabilityCode@ printed (5 digits, +1 per part label)
+        "label_serial": 0,         # before per-model serials: the one machine-wide last @lotNo@ (no longer used)
+        # Last @lotNo@ / @traceabilityCode@ printed, per model (MM_MODEL -> 5-digit serial, +1 per
+        # part label): a new model starts at 00001. A model with no entry yet carries on from its
+        # highest lot number in TBL_TEST_RESULTS (read at Model Change).
+        "label_serials": {},
         # PC date check (clock_check.py): no test while the PC date is behind a scanned label's
         # date or the latest day a part was saved on (latest_date, kept by the app).
         "date_check": True,
@@ -288,12 +292,17 @@ def daq_value(sensor, volts):
 
 
 def _merge(defaults, loaded):
-    """Recursively overlay loaded values on defaults, ignoring unknown keys."""
+    """Recursively overlay loaded values on defaults, ignoring unknown keys.
+
+    An empty dict default is a free-form map (e.g. test.label_serials, model -> serial):
+    every saved key in it is kept."""
     result = deepcopy(defaults)
     for key, value in loaded.items():
         if key not in result:
             continue
-        if isinstance(result[key], dict) and isinstance(value, dict):
+        if result[key] == {} and isinstance(value, dict):
+            result[key] = deepcopy(value)
+        elif isinstance(result[key], dict) and isinstance(value, dict):
             result[key] = _merge(result[key], value)
         elif isinstance(result[key], list) and isinstance(value, list):
             # Same length as the defaults; each dict item merged over its default.

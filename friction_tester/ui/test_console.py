@@ -1446,14 +1446,17 @@ class TestConsolePage(tk.Frame):
             return None
         record, info = copy.deepcopy(record), dict(t.get("model_info") or {})
         # One serial per printed label, taken here on the UI thread so two labels never share one
-        # (a failed print leaves a gap rather than reusing the number).
+        # (a failed print leaves a gap rather than reusing the number). Each model counts its
+        # own labels: a new model starts at 00001.
+        model = record.get("model") or info.get("MM_MODEL") or ""
+        serials = t.setdefault("label_serials", {})
         try:
-            serial = int(t.get("label_serial") or 0) + 1
+            serial = int(serials.get(model) or 0) + 1
         except (TypeError, ValueError):
             serial = 1
         if not 0 < serial < 100_000:              # 5 digits: wrap after 99999
             serial = 1
-        t["label_serial"] = serial
+        serials[model] = serial
         try:
             save_settings(self.settings)
         except Exception:
@@ -2467,7 +2470,14 @@ class TestConsolePage(tk.Frame):
         def worker():
             try:
                 from .. import db
-                result["rows"], result["error"] = db.get_models_by_part(part), None
+                rows = db.get_models_by_part(part)
+                # A model without its own label serial yet carries on from its last lot number
+                # (unknown -> None: its serial then starts at 1).
+                try:
+                    result["last_lot"] = db.last_lot_no(rows[0]["MM_MODEL"]) if len(rows) == 1 else None
+                except Exception:
+                    result["last_lot"] = None
+                result["rows"], result["error"] = rows, None
             except Exception as exc:
                 result["rows"], result["error"] = [], exc
 
@@ -2503,14 +2513,15 @@ class TestConsolePage(tk.Frame):
                                          "हर मॉडल को अपना अलग पार्ट नंबर दें।",
                                          f"Part number: {part}\nModels: {names}"), parent=self)
             else:
-                self._apply_model(rows[0])
+                self._apply_model(rows[0], result.get("last_lot"))
 
         self._set_status(f"Fetching part number {part}…", theme.UPDATE)
         threading.Thread(target=worker, daemon=True).start()
         self.after(100, collect)
 
-    def _apply_model(self, row):
-        """Load a fetched model: part number, type and both cables' specifications."""
+    def _apply_model(self, row, last_lot=None):
+        """Load a fetched model: part number, type and both cables' specifications.
+        last_lot: its highest saved lot number, the start of its label serial if it has none."""
 
         def num(v):
             return None if v is None else float(v)
@@ -2539,6 +2550,9 @@ class TestConsolePage(tk.Frame):
         self.settings["test"]["model_info"] = {k: ("" if row.get(k) is None else str(row.get(k)))
                                                for k in ("MM_MODEL", "MM_TYPE", "MM_PART_NUMBER",
                                                          "MM_CUSTOMER_NAME", "MM_ALC_CODE")}
+        serials = self.settings["test"].setdefault("label_serials", {})
+        if row["MM_MODEL"] not in serials and last_lot is not None:
+            serials[row["MM_MODEL"]] = last_lot
         self._show_current_model()
         save_settings(self.settings)
         self._set_status(f"Model changed to {row['MM_MODEL']}" + (f" ({model_type})" if model_type else ""),

@@ -646,6 +646,17 @@ def delete_model(model):
         return cur.rowcount
 
 
+def last_lot_no(model):
+    """The highest lot number (@lotNo@ serial) saved for this model, 0 if none: where a
+    model's own label serial carries on from when it has no counter yet (see
+    test_console._next_lot_no)."""
+    with cursor() as cur:
+        cur.execute(f"SELECT MAX(CAST(TR_LOT_NO AS UNSIGNED)) FROM {RESULTS_TABLE} "
+                    f"WHERE TR_MODEL = %s AND TR_LOT_NO REGEXP '^[0-9]+$'", (model,))
+        row = cur.fetchone()
+    return int(row[0]) if row and row[0] is not None else 0
+
+
 PART_RESULTS = ("OK", "NG", "INCOMPLETE", "ABORTED")
 
 
