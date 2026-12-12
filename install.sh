@@ -19,7 +19,9 @@
 #   5. check the NI-DAQmx driver and the FTM_PRINTER label printer (warnings only)
 #   6. Windows: build FrictionTester.exe with PyInstaller (a few minutes). It is put in this
 #      folder with its _internal/ folder, so it uses the same settings.json, data/,
-#      prn_templates/ and vision files as running from source.
+#      prn_templates/ and vision files as running from source. Every built file is checked
+#      to be in place afterwards (antivirus can remove one, e.g. python3xx.dll); if any is
+#      missing the exe is removed and the shortcut uses run.bat.
 #   7. desktop shortcut "Friction Tester"
 #      Windows: Friction Tester.lnk -> FrictionTester.exe (no terminal window), or run.bat
 #               with --no-exe (its terminal window shows the operator / PLC log)
@@ -38,7 +40,7 @@ for arg in "$@"; do
         --no-database) DO_DB=0 ;;
         --no-shortcut) DO_SHORTCUT=0 ;;
         --no-exe) DO_EXE=0 ;;
-        -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
         *) echo "unknown option: $arg (see --help)"; exit 2 ;;
     esac
 done
@@ -155,6 +157,8 @@ if [ "$WINDOWS" = 1 ] && [ "$DO_EXE" = 1 ]; then
             --collect-submodules mysql.connector --collect-all nidaqmx --collect-all nitypes \
             --hidden-import pymodbus.client --icon "$ROOT/FrictionTester.ico" --log-level WARN main.py \
        && [ -f "$BUILD/dist/FrictionTester/FrictionTester.exe" ]; then
+        # Every file the build made, to check after placing them (see below).
+        (cd "$BUILD/dist/FrictionTester/_internal" && find . -type f) | sort > "$BUILD/files.txt"
         rm -rf "$ROOT/_internal" "$EXE"
         # Antivirus often still holds the files it is scanning for a moment after the build,
         # and Windows refuses to move a folder then: retry, then copy instead.
@@ -169,8 +173,27 @@ if [ "$WINDOWS" = 1 ] && [ "$DO_EXE" = 1 ]; then
         fi
         cp "$BUILD/dist/FrictionTester/FrictionTester.exe" "$EXE" \
             || fail "could not put FrictionTester.exe in $ROOT"
+        # Antivirus can delete or quarantine a freshly built file (often python3xx.dll) a
+        # moment after it lands; the exe then stops at start-up with "Failed to load Python
+        # DLL". Wait briefly, then check every built file is really there.
+        sleep 3
+        missing=()
+        while IFS= read -r f; do
+            [ -f "$ROOT/_internal/${f#./}" ] || missing+=("_internal/${f#./}")
+        done < "$BUILD/files.txt"
+        [ -f "$EXE" ] || missing+=("FrictionTester.exe")
+        built="$(wc -l < "$BUILD/files.txt" | tr -d ' ')"
         rm -rf "$BUILD" 2>/dev/null || warn "build/ could not be removed completely (delete it later)"
-        ok "FrictionTester.exe built (with its _internal/ folder - keep them together)"
+        if [ "${#missing[@]}" -gt 0 ]; then
+            printf '    %s!!%s  %d built file(s) are missing:\n' "$R" "$N" "${#missing[@]}"
+            for f in "${missing[@]:0:10}"; do printf '          %s\n' "$f"; done
+            [ "${#missing[@]}" -gt 10 ] && printf '          ... and %d more\n' "$((${#missing[@]} - 10))"
+            # A broken exe is removed, so the shortcut below starts the app with run.bat instead.
+            rm -rf "$ROOT/_internal" "$EXE"
+            warn "FrictionTester.exe removed: ${#missing[@]} of its files vanished after the build (antivirus? see Windows Security > Protection history). Add an exclusion for $ROOT, then run this again. Until then the shortcut uses run.bat"
+        else
+            ok "FrictionTester.exe built (with its _internal/ folder - keep them together; $built files checked)"
+        fi
     else
         warn "FrictionTester.exe not built (see the PyInstaller error above) - the shortcut uses run.bat"
     fi
