@@ -1,9 +1,10 @@
 """Colours, fonts and ttk styling shared by every page.
 
-Light industrial theme (ISA-101 style "high-performance HMI"): a neutral grey
-work area, white panels and dark text; colour is kept for state and action -
+Light industrial theme: a cool light work area, white panels with blue-tinted
+title strips, and dark text; strong colour is kept for state and action -
 green OK, red NG / alarm, amber warning / busy, blue for the primary action.
-The header and sidebar are a dark slate navigation frame around the work area.
+The header and sidebar are a navy navigation frame around the work area, with
+an INFAC-red line under the header and the open page's tile filled blue.
 """
 
 from tkinter import ttk
@@ -32,28 +33,31 @@ def apply_text_scale(root, scale):
         root.tk.call("tk", "scaling", float(root.tk.call("tk", "scaling")) * factor)
     return factor
 
-L_BG = "#e3e7eb"            # work area behind the panels
+L_BG = "#e8edf4"            # work area behind the panels
 L_SURFACE = "#ffffff"       # panels, cards, dialogs
-L_SURFACE_2 = "#f2f4f6"     # card title strips, table headings, idle tiles
-L_SUNKEN = "#f7f8fa"        # read-only value boxes
-L_BORDER = "#bfc7d0"        # panel and field edges
-L_BORDER_2 = "#d8dde3"      # dividers inside a panel
-L_TEXT = "#1d2733"          # main text and values
-L_TEXT_2 = "#4b5866"        # labels
-L_TEXT_3 = "#7d8995"        # hints, units, disabled
-L_PRIMARY = "#1565c0"       # primary action / focus / selection
-L_PRIMARY_DK = "#0d47a1"
-L_SELECT = "#d6e6f8"        # selected row
-L_OK = "#2e7d32"
-L_NG = "#c62828"
+L_SURFACE_2 = "#e2ebf7"     # card title strips, table headings, idle tiles
+L_SUNKEN = "#f4f7fb"        # read-only value boxes
+L_BORDER = "#c2cedc"        # panel and field edges
+L_BORDER_2 = "#d6dfea"      # dividers inside a panel
+L_TEXT = "#18273a"          # main text and values
+L_TEXT_2 = "#43546a"        # labels
+L_TEXT_3 = "#7b8a9c"        # hints, units, disabled
+L_PRIMARY = "#1769d6"       # primary action / focus / selection
+L_PRIMARY_DK = "#0f4fa8"
+L_SELECT = "#cfe1fa"        # selected row
+L_OK = "#1f8a3a"
+L_NG = "#d32f2f"
 L_WARN = "#b26a00"          # amber text on light ground
 L_WARN_BG = "#fff4e0"
-L_NEUTRAL_BTN = "#5f6b78"   # secondary buttons
-# Navigation frame (header + sidebar): dark slate so the work area stands out
-NAV_BG = "#24313f"
-NAV_TILE = "#2e3d4e"
-NAV_FG = "#d3dbe3"
-NAV_DIM = "#93a1b0"
+L_NEUTRAL_BTN = "#4a6184"
+L_NEUTRAL_BTN_DK = "#3a4e6d"   # secondary buttons, pressed
+L_HEADING = "#1f3b5c"       # table headings and title strips: navy, to match the frame
+ACCENT = "#c00000"          # INFAC red: the line under the header
+# Navigation frame (header + sidebar): navy so the work area stands out
+NAV_BG = "#0f2a4a"
+NAV_TILE = "#18395f"
+NAV_FG = "#dce7f4"
+NAV_DIM = "#8ea6c3"
 
 # Role names used by the pages (via `from .theme import light as theme`)
 BG = L_BG                   # page background
@@ -61,7 +65,7 @@ PANEL = L_SURFACE           # panel / card
 BORDER = L_BORDER
 BAND = (L_SURFACE, L_SUNKEN)    # alternating table rows
 BAND_HOVER = L_SELECT
-HEADER_FG = L_TEXT_2        # table column headings
+HEADER_FG = L_HEADING       # table column headings
 TITLE_FG = L_PRIMARY        # section captions / accent bars
 ENTRY_BG = L_SURFACE
 MUTED = L_TEXT_3
@@ -98,7 +102,7 @@ def apply_style(root):
     # Tables
     style.configure("L.Treeview", background=L_SURFACE, fieldbackground=L_SURFACE, foreground=L_TEXT,
                     bordercolor=L_BORDER, rowheight=26, font=(FONT, 10))
-    style.configure("L.Treeview.Heading", background=L_SURFACE_2, foreground=L_TEXT_2, bordercolor=L_BORDER,
+    style.configure("L.Treeview.Heading", background=L_SURFACE_2, foreground=L_HEADING, bordercolor=L_BORDER,
                     relief="flat", font=(FONT, 10, "bold"))
     style.map("L.Treeview", background=[("selected", L_SELECT)], foreground=[("selected", L_TEXT)])
     style.map("L.Treeview.Heading", background=[("active", L_BORDER_2)])

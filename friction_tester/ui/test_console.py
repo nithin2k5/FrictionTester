@@ -800,10 +800,10 @@ class TestConsolePage(tk.Frame):
         tk.Frame(tag, bg=theme.TITLE_FG, height=3).pack(fill="x")
 
         tk.Button(bar, text="Clear Results", command=self.clear_results, bg=T.L_NEUTRAL_BTN, fg="white",
-                  activebackground="#4b5560", activeforeground="white", bd=0, padx=14, pady=5,
+                  activebackground=T.L_NEUTRAL_BTN_DK, activeforeground="white", bd=0, padx=14, pady=5,
                   font=_font(10, True), cursor="hand2").pack(side="right", padx=8)
         self.manual_btn = tk.Button(bar, text="🕹  Manual", command=self.toggle_manual, bg=T.L_NEUTRAL_BTN, fg="white",
-                                    activebackground="#4b5560", activeforeground="white", bd=0, padx=14, pady=5,
+                                    activebackground=T.L_NEUTRAL_BTN_DK, activeforeground="white", bd=0, padx=14, pady=5,
                                     font=_font(10, True), cursor="hand2")
         self.manual_btn.pack(side="right", padx=(8, 0))
 
@@ -1903,7 +1903,7 @@ class TestConsolePage(tk.Frame):
                 ("run", "▶ RUN", self.start_flow, theme.PASS, "#256b29"),
                 ("stop", "■ STOP", self.stop_flow, theme.FAIL, "#a61f1f"),
                 ("origin", "↺ ORIGIN", lambda: self.plc_pulse("move_origin", "Move origin"), T.L_NEUTRAL_BTN,
-                 "#4b5560"))):
+                 T.L_NEUTRAL_BTN_DK))):
             b = tk.Button(ctl, text=text, command=cmd, bg=bg, fg="white", activebackground=abg,
                           activeforeground="white", disabledforeground="#e8eaed", bd=0, pady=7,
                           font=_font(11, True), cursor="hand2")

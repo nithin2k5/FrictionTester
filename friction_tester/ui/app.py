@@ -19,7 +19,7 @@ from .test_console import TestConsolePage
 from .vision_page import VisionPage
 
 NAV_IDLE = (theme.NAV_TILE, theme.NAV_FG, theme.NAV_TILE)          # bg, fg, edge
-NAV_ACTIVE = (theme.L_BG, theme.L_PRIMARY, theme.L_PRIMARY)         # the open page: a tab of the work area
+NAV_ACTIVE = (theme.L_PRIMARY, "white", theme.L_PRIMARY)           # the open page: filled blue
 
 _BOX_NOT_FULL = Tri("Box not full", "பெட்டி நிரம்பவில்லை", "बॉक्स पूरा नहीं भरा")
 
@@ -217,6 +217,7 @@ class App:
         self.lbl_clock = tk.Label(header, text="", fg=theme.NAV_FG, bg=theme.NAV_BG, font=(theme.FONT, 11))
         self.lbl_clock.pack(side="right", padx=15)
         self._tick_clock()
+        tk.Frame(self.root, bg=theme.ACCENT, height=3).pack(fill="x")     # INFAC-red line under the header
 
     def _tick_clock(self):
         self.lbl_clock.config(text=datetime.datetime.now().strftime("%d/%m/%Y  %H:%M:%S"))
