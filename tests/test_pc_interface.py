@@ -2266,3 +2266,47 @@ def test_a_failed_load_read_keeps_the_lvdt_stroke():
     assert samples and "loadcell L2 is not connected" in cap.last_error
     assert all(x[1] is None for x in samples)                       # no load ...
     assert any(x[2] == 5.0 for x in samples)                        # ... but the LVDT stroke is kept
+
+
+class _SilentUntilReopened:
+    """An indicator silent on an open port until the port is reopened (L2 on 2026-12-12:
+    no answer for a whole session, fine after an app restart)."""
+    is_open = True
+    number = 2
+
+    def __init__(self, recovers=True):
+        self.recovers, self.reopened = recovers, 0
+
+    def read(self):
+        if self.reopened and self.recovers:
+            return None, "ST,NT,+0000.02", 0.02
+        raise TimeoutError("No response received — check port, baud rate and indicator ID (F-40)")
+
+    def reopen(self):
+        self.reopened += 1
+        return "stream mode"
+
+
+def _zero_settings():
+    return {"test": {"machine_profile": {"measurement": {
+        "force_source": "serial", "auto_zero": True, "loadcell": {"select": 1, "shift": 2}}}}}
+
+
+def test_zero_reopens_a_silent_loadcell_before_the_strokes():
+    from friction_tester.plc.pc_measure import Sampler
+    lc = _SilentUntilReopened()
+    s = Sampler([_Lc(), lc], None, _zero_settings())
+    out = s.auto_zero("shift", "t1")
+    assert lc.reopened == 1
+    assert out["zero"]["result"] == 0.02
+    assert out["notes"] == ["result: L2 did not answer - port reopened (stream mode), answering again"]
+    assert s.read_once("shift")[0] == 0.0                          # reads work for the strokes
+
+
+def test_zero_reports_a_loadcell_still_silent_after_the_reopen():
+    from friction_tester.plc.pc_measure import Sampler
+    lc = _SilentUntilReopened(recovers=False)
+    s = Sampler([_Lc(), lc], None, _zero_settings())
+    out = s.auto_zero("shift", "t1")
+    assert lc.reopened == 1 and out["zero"]["result"] == 0.0
+    assert out["notes"][0].startswith("result: L2 did not answer - port reopened, still: No response")

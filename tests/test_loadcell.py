@@ -165,3 +165,37 @@ def test_ni_block_with_one_sample_per_channel():
     daq._cfg["samples_per_channel"] = 2
     daq._task, daq._channels = Task([[1.0, 3.0], [2.0, 4.0]]), ["ai0", "ai1"]
     assert daq.read_average() == {"ai0": 2.0, "ai1": 3.0}
+
+
+def test_reopen_closes_the_port_and_connects_again_with_the_last_settings(monkeypatch):
+    """What an app restart does for an indicator that went silent on an open port."""
+    from friction_tester.devices import loadcell as lcmod
+    from friction_tester.devices import ports
+    opened = []
+
+    class _Port(_StreamPort):
+        baudrate = 9600
+
+        def close(self):
+            self.is_open = False
+
+    def fake_open(port, baud):
+        opened.append((port, baud))
+        return _Port(["ST,NT,+0000.10"] * 8)
+
+    monkeypatch.setattr(lcmod, "open_port", fake_open)
+    monkeypatch.setattr(lcmod, "serial", object())
+    monkeypatch.setattr(ports, "check_free", lambda *a: None)
+    lc = lcmod.Loadcell(2)
+    lc.connect({"port": "COM7", "baudrate": 9600, "id": "auto"})
+    first = lc._ser
+    assert lc.reopen() == "stream mode"
+    assert opened == [("COM7", 9600), ("COM7", 9600)] and lc._ser is not first and not first.is_open
+    assert lc.read()[2] == 0.1
+    lc.disconnect()
+
+
+def test_reopen_before_any_connect_is_refused():
+    from friction_tester.devices.loadcell import Loadcell
+    with pytest.raises(RuntimeError, match="not connected"):
+        Loadcell(2).reopen()

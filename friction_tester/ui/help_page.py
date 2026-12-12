@@ -489,6 +489,12 @@ CHAPTERS = [
          "Enter a value inside the range."),
         ("Waiting for … to reach origin", "Normal - the test starts when both axes are home."),
         ("loadcell L2 is not connected", "Connect Loadcell 2 on COM Setting (with its ID)."),
+        ("L2 did not answer - port reopened", "In the event log (ZERO line): the loadcell was silent "
+                                              "before the strokes, so its port was closed and opened "
+                                              "again, as restarting the program does. 'answering "
+                                              "again' = the test went on normally; 'still: No "
+                                              "response' = check the loadcell, its cable and its "
+                                              "COM port."),
         ("position … mm not covered by the stroke data",
          "The loadcell gave no reading at that part of the stroke (INCOMPLETE). If it keeps "
          "happening on one cable, check its loadcell's mode on COM Setting - command mode is "

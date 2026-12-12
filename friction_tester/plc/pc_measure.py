@@ -254,7 +254,21 @@ class Sampler:
             load = self.read_once(axis, g, tare=False)[0]
         except Exception as exc:
             load = None
-            notes.append(f"result: {exc}")
+            lc = self._serial_loadcell(axis)
+            if isinstance(exc, TimeoutError) and lc is not None:
+                # The indicator gave nothing on a port that is open (seen on L2: silent for a
+                # whole session, fine after an app restart): reopen it, as a restart does, and
+                # read again - before the strokes, so the part is not lost.
+                g = {}
+                try:
+                    mode = lc.reopen()
+                    load = self.read_once(axis, g, tare=False)[0]
+                    notes.append(f"result: L{lc.number} did not answer - port reopened ({mode}), answering again")
+                except Exception as exc2:
+                    load = None
+                    notes.append(f"result: L{lc.number} did not answer - port reopened, still: {exc2}")
+            else:
+                notes.append(f"result: {exc}")
         graph = g.get("load") if m.get("graph_force") == "daq" and not g.get("note") else None
         zero = {"result": 0.0, "graph": 0.0}
         for key, v in (("result", load), ("graph", graph)):
@@ -269,6 +283,14 @@ class Sampler:
                 zero[key] = v
         self._tare[axis] = zero
         return {"zero": zero, "notes": notes}
+
+    def _serial_loadcell(self, axis):
+        """The serial load cell giving `axis` its result load, or None (NI card force)."""
+        m = self.mcfg
+        if m.get("force_source", "serial") == "daq":
+            return None
+        n = int((m.get("loadcell") or {}).get(axis, 0) or 0)
+        return self.loadcells[n - 1] if 1 <= n <= len(self.loadcells) else None
 
     def read_once(self, axis, graph=None, tare=True):
         """(load, stroke, raw_load, raw_stroke) for the result. With graph_force = "daq"

@@ -148,6 +148,7 @@ class Loadcell:
         # CONNECT button use the same object. A second caller waits here and
         # then finds the port already open instead of opening it twice
         # (which Windows refuses with "Access is denied").
+        self._cfg = dict(cfg)                 # for reopen()
         with self._conn_lock:
             want = parse_id(cfg.get("id"))
             if (self.is_open and self.port == cfg["port"]
@@ -206,6 +207,17 @@ class Loadcell:
     @property
     def mode_text(self):
         return "stream mode" if self.stream_mode else f"command mode, ID {self.device_id:02d}"
+
+    def reopen(self):
+        """Close the port and connect again with the last settings, the mode worked out
+        again - what restarting the app does. For an indicator that stopped answering
+        on a port that is still open. Returns mode_text."""
+        cfg = getattr(self, "_cfg", None)
+        if not cfg:
+            raise RuntimeError(f"{self.name} is not connected")
+        self.disconnect()
+        self.connect(cfg)
+        return self.mode_text
 
     def disconnect(self):
         with self._conn_lock:
