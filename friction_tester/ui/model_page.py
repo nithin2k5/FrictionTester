@@ -265,8 +265,14 @@ class ModelSettingsPage(tk.Frame):
     def _apply_mode(self):
         """Lock/unlock the form and enable only the buttons that make sense."""
         mode, busy = self._mode, self._busy
+        # A saved model's name is its key, and its part number is fixed once
+        # registered (labels, lot records and the vision dataset refer to it).
+        # A model saved without a part number may still be given one.
+        locked = {"MM_MODEL"}
+        if self._saved_state.get("MM_PART_NUMBER"):
+            locked.add("MM_PART_NUMBER")
         for col, w in self.fields.items():
-            if mode == "idle" or (mode == "edit" and col == "MM_MODEL"):
+            if mode == "idle" or (mode == "edit" and col in locked):
                 w.config(state="disabled")
             else:
                 w.config(state="readonly" if isinstance(w, ttk.Combobox) else "normal")
@@ -340,10 +346,10 @@ class ModelSettingsPage(tk.Frame):
                 self.tree.selection_remove(self.tree.selection())
             return
         self._mode, self._editing = "edit", row["MM_MODEL"]
-        self._apply_mode()
         for col in self.fields:
             self._set_field(col, row.get(col))
         self._mark_saved()
+        self._apply_mode()                    # after _mark_saved: the lock follows the saved part number
 
     # ============================================================ database
     def _run(self, work, busy_text, done=None):
@@ -432,6 +438,13 @@ class ModelSettingsPage(tk.Frame):
 
         # New model: don't silently overwrite one that already exists.
         def checked(existing):
+            old_pno = _fmt((existing or {}).get("MM_PART_NUMBER")).strip()
+            if old_pno and db.part_key(old_pno) != db.part_key(row.get("MM_PART_NUMBER")):
+                messagebox.showerror(
+                    "Save Model", f"Model {model} is already registered with part number {old_pno}.\n"
+                                  "A registered part number cannot be changed.", parent=self)
+                self._set_status(f"{model} not saved", theme.MUTED)
+                return
             if existing and not messagebox.askyesno(
                     "Save Model", f"Model {model} already exists.\nOverwrite it with these values?", parent=self):
                 self._set_status(f"{model} not saved", theme.MUTED)

@@ -135,7 +135,9 @@ CHAPTERS = [
     ("kv", [
         ("Model", "The model name - the key of the model; it cannot be changed once saved."),
         ("Type", "AT or MT. Both are tested the same way: both cables together."),
-        ("Part Number", "Printed on the label; it can also be part of the label format."),
+        ("Part Number", "Printed on the label; it can also be part of the label format. "
+                         "Once a model is saved with a part number, the part number is locked and "
+                         "cannot be changed (a model saved without one can still be given one)."),
         ("Customer / ALC Code", "Part details for the label. A scanned label's ALC code must be "
                                 "this one."),
         ("PRN Template", "The label printed for every OK part. The list shows the .prn files in "
