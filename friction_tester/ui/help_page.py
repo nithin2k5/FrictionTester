@@ -569,7 +569,7 @@ class HelpPage(tk.Frame):
         toc_body.pack(fill="both", expand=True)
         wrap = tk.Frame(toc_body, bg=PANEL, padx=8, pady=8)
         wrap.pack(fill="x")
-        self.search = tk.Entry(wrap, bg=T.L_SURFACE, fg=DIM, font=(theme.FONT, 11), bd=0, relief="flat",
+        self.search = tk.Entry(wrap, bg=T.L_SURFACE, fg=T.L_DISABLED, font=(theme.FONT, 11), bd=0, relief="flat",
                                insertbackground=T.L_TEXT, highlightbackground=LINE, highlightcolor=ACCENT,
                                highlightthickness=1)
         self.search.pack(fill="x", ipady=4)
@@ -735,7 +735,7 @@ class HelpPage(tk.Frame):
         if not self.search.get().strip():
             self.search.delete(0, "end")
             self.search.insert(0, PLACEHOLDER)
-            self.search.config(fg=DIM)
+            self.search.config(fg=T.L_DISABLED)
 
     def _build_toc(self, match=""):
         for w in self.toc_list.winfo_children():

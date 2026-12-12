@@ -158,7 +158,7 @@ class ComPortPage(tk.Frame):
         return tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=bg,
                          activeforeground=fg, font=(theme.FONT, 9, "bold"), width=width, bd=0, pady=3,
                          highlightbackground=edge, highlightthickness=1,
-                         cursor="hand2", disabledforeground=T.L_TEXT_3 if kind == "secondary" else "#dfe4ea")
+                         cursor="hand2", disabledforeground=T.L_DISABLED if kind == "secondary" else "#dfe4ea")
 
     @staticmethod
     def _cols(frame, cols):
