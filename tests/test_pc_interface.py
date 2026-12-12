@@ -2248,3 +2248,21 @@ def test_results_table_gets_the_spike_columns_on_upgrade():
                      f"ALTER TABLE {db.RESULTS_TABLE} ADD COLUMN TR_SPIKES JSON AFTER TR_SPIKE_COUNT",
                      f"ALTER TABLE {db.RESULTS_TABLE} ADD COLUMN TR_LOT_NO VARCHAR(16) AFTER TR_SPIKES"]
     assert f"ALTER TABLE {db.RESULTS_TABLE} ADD KEY idx_tr_lot_no (TR_LOT_NO)" in cur.sql
+
+
+def test_a_failed_load_read_keeps_the_lvdt_stroke():
+    """L2 not connected: the samples have no load, but still the LVDT stroke the NI card
+    gave, so the result reports the load cell problem and not "no LVDT reading" too."""
+    from friction_tester.plc.pc_measure import Sampler
+
+    class _Closed:
+        is_open = False
+
+    s = Sampler([_Lc(), _Closed()], FakeDaq({"ai2": 2.0}),
+                _sampler_settings("serial", stroke={"select": "", "shift": "LVDT 1"}), period=0.005)
+    cap = s.start("shift", "pull", "t", 1)
+    time.sleep(0.04)
+    samples = s.stop(cap)
+    assert samples and "loadcell L2 is not connected" in cap.last_error
+    assert all(x[1] is None for x in samples)                       # no load ...
+    assert any(x[2] == 5.0 for x in samples)                        # ... but the LVDT stroke is kept

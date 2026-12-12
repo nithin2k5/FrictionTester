@@ -373,7 +373,11 @@ class Sampler:
                     try:
                         load, stroke, raw_load, raw_stroke = self.read_once(axis, g)
                     except Exception as exc:
-                        load = stroke = raw_load = raw_stroke = None
+                        # The load read failed (e.g. L2 not connected): keep the LVDT stroke
+                        # read_once had already taken, so the result names the load problem
+                        # rather than also reporting "no LVDT reading".
+                        load = raw_load = raw_stroke = None
+                        stroke = g.get("stroke")
                         cap.errors += 1
                         cap.last_error = str(exc) or type(exc).__name__
                     cap.samples.append((t, load, stroke, raw_load, raw_stroke))
